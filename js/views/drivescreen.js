@@ -3,7 +3,7 @@
  * to the user's own Google Drive and get a link that works with this phone off. Uploading again
  * keeps the link; Stop sharing deletes the file. Which items are shared is kept in this browser.
  */
-import { h, icon, fill, toast, confirmDialog } from '../dom.js';
+import { h, icon, fill, toast, confirmDialog, sheet } from '../dom.js';
 import { t } from '../i18n.js';
 import { lib } from '../library.js';
 import { getMeta, setMeta } from '../db.js';
@@ -11,7 +11,7 @@ import { chrome, $main, routes, formatBytes } from '../ui.js';
 import { exportPackage } from '../packages.js';
 import {
   loadGoogleSignIn, signIn, signInReady, signOut, isSignedIn, driveAccount, publishPackage, deleteDriveFile,
-  driveShareLink, DriveError,
+  driveShareLink, driveFileIdFrom, checkCanReplace, DriveError,
 } from '../drive.js';
 import { qrDataUrl } from './sharescreens.js';
 
@@ -28,7 +28,7 @@ async function savePublication(key, pub) {
 
 export function driveErrorText(e) {
   if (e instanceof DriveError) {
-    const known = ['notPublic', 'gone', 'offline', 'full', 'noAccess', 'cancelled', 'popup', 'busy', 'signedOut'];
+    const known = ['notPublic', 'gone', 'offline', 'full', 'noAccess', 'cancelled', 'popup', 'busy', 'signedOut', 'notYours'];
     return known.includes(e.code) ? t(`drive.err.${e.code}`) : t('drive.err.failed', { detail: e.detail || e.code });
   }
   return (e && e.message) || String(e);
@@ -58,8 +58,13 @@ export async function renderDrive(kind, id) {
 
   const setStatus = (text, cls = 'muted') => fill(status, text ? h('p', { class: `small ${cls}` }, text) : null);
 
-  async function upload() {
+  /**
+   * `replaceId`: a link sent before that this browser has no record of (new phone, cleared
+   * storage, sent from the Android app); that file is overwritten so subscribers keep the link.
+   */
+  async function upload(replaceId = null) {
     if (busy) return;
+    const replacing = !pub && replaceId ? replaceId : null;
     // Nothing may be awaited before signIn(): browsers only open Google's window straight from a tap.
     if (!signInReady()) { setStatus(t('drive.loadingGoogle'), 'warn'); ready.then((ok) => setStatus(ok ? '' : t('drive.err.offline'), ok ? 'muted' : 'warn')); return; }
     let signing;
@@ -70,19 +75,20 @@ export async function renderDrive(kind, id) {
       setStatus(t('drive.signingIn'));
       await signing;
       driveAccount().then((a) => { account = a; drawAccount(); }).catch(() => {});
+      if (replacing) await checkCanReplace(replacing);
       setStatus(t('drive.preparing'));
       progress.hidden = false;
       const exported = await exportPackage(info.target, true, (done, total) => { progress.max = Math.max(1, total); progress.value = done; });
       if (busy.signal.aborted) throw new DriveError('cancelled');
       const total = exported.blob.size;
       setStatus(t('drive.uploading', { sent: formatBytes(0), total: formatBytes(total) }));
-      const result = await publishPackage(exported.blob, exported.fileName, pub ? pub.fileId : null, (sent, all) => {
+      const result = await publishPackage(exported.blob, exported.fileName, pub ? pub.fileId : replacing, (sent, all) => {
         progress.max = Math.max(1, all);
         progress.value = sent;
         setStatus(sent >= all ? t('drive.almostDone') : t('drive.uploading', { sent: formatBytes(sent), total: formatBytes(all) }));
-      }, busy.signal);
+      }, busy.signal, !!replacing);
       await savePublication(key, { fileId: result.fileId, name: info.name, sizeBytes: total, publishedAt: Date.now() });
-      toast(result.linkChanged ? t('drive.newLink') : pub ? t('drive.updated') : t('drive.shared'), 5000);
+      toast(result.linkChanged ? t('drive.newLink') : pub || replacing ? t('drive.updated') : t('drive.shared'), 5000);
       busy = null;
       renderDrive(kind, id);
     } catch (e) {
@@ -113,6 +119,36 @@ export async function renderDrive(kind, id) {
     }
   }
 
+  /** "Update a link I already sent": paste the link, then upload straight from that tap. */
+  function askExistingLink() {
+    let close;
+    const invalid = h('p', { class: 'small warn', hidden: true }, t('drive.reuseInvalid'));
+    const go = h('button', { class: 'btn', type: 'button', disabled: true }, t('drive.reuseUpload'));
+    const input = h('input', {
+      class: 'field', type: 'url', dir: 'ltr', placeholder: 'https://…', autocomplete: 'off', autocapitalize: 'off', spellcheck: false,
+      oninput: () => {
+        const ok = !!driveFileIdFrom(input.value);
+        go.disabled = !ok;
+        invalid.hidden = ok || !input.value.trim();
+      },
+    });
+    // Called from this tap, not after the sheet closes: Google's sign-in window needs the tap.
+    go.addEventListener('click', () => {
+      const fileId = driveFileIdFrom(input.value);
+      if (!fileId) return;
+      close();
+      upload(fileId);
+    });
+    close = sheet(h('div', { class: 'dialog' },
+      h('h2', {}, t('drive.reuseTitle')),
+      h('p', {}, t('drive.reuseBody')),
+      input, invalid,
+      h('div', { class: 'dialog-actions' },
+        h('button', { class: 'btn tonal', type: 'button', onclick: () => close() }, t('common.cancel')),
+        go)));
+    setTimeout(() => input.focus(), 50);
+  }
+
   const accountLine = h('p', { class: 'small muted drive-account' });
   function drawAccount() {
     fill(accountLine, account && isSignedIn()
@@ -128,7 +164,8 @@ export async function renderDrive(kind, id) {
       fill(body,
         h('div', { class: 'card' }, h('h2', { dir: 'auto' }, info.name), h('p', {}, t('drive.intro'))),
         h('div', { class: 'stack section' },
-          h('button', { class: 'btn block', type: 'button', disabled: uploading, onclick: upload }, icon('upload', 20), t('drive.upload')),
+          h('button', { class: 'btn block', type: 'button', disabled: uploading, onclick: () => upload() }, icon('upload', 20), t('drive.upload')),
+          uploading ? null : h('button', { class: 'text-btn', type: 'button', style: { justifySelf: 'center' }, onclick: askExistingLink }, icon('link', 18), t('drive.reuse')),
           cancelBtn),
         status, progress,
         uploading ? h('p', { class: 'small muted' }, t('drive.keepOpen')) : null);
@@ -155,7 +192,7 @@ export async function renderDrive(kind, id) {
       h('div', { class: 'card' },
         h('h2', {}, t('drive.changed')), h('p', {}, t('drive.changedBody')),
         h('div', { class: 'stack' },
-          h('button', { class: 'btn tonal block', type: 'button', disabled: uploading, onclick: upload }, icon('upload', 20), t('drive.uploadLatest')),
+          h('button', { class: 'btn tonal block', type: 'button', disabled: uploading, onclick: () => upload() }, icon('upload', 20), t('drive.uploadLatest')),
           cancelBtn)),
       status, progress,
       uploading ? h('p', { class: 'small muted' }, t('drive.keepOpen')) : null,

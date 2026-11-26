@@ -22,15 +22,26 @@ export class DriveError extends Error {
   }
 }
 
-/** The Drive file id in anything pasted: a #d1. link, a Drive share link, a download link. */
+/**
+ * The Drive file id in anything pasted: a #d1. link, a Drive share link, a download link. The
+ * link may come with text around it, as a whole shared WhatsApp message does.
+ */
 export function driveFileIdFrom(text) {
   const s = String(text || '').trim();
-  let m = /#d1\.([A-Za-z0-9_-]{10,})/.exec(s);
+  const m = /#d1\.([A-Za-z0-9_-]{10,})/.exec(s);
   if (m) return m[1];
+  for (const token of s.match(/https?:\/\/\S+/gi) || [s]) {
+    const id = driveIdOfUrl(token);
+    if (id) return id;
+  }
+  return null;
+}
+
+function driveIdOfUrl(s) {
   let url;
   try { url = new URL(/^[a-z]+:\/\//i.test(s) ? s : `https://${s}`); } catch { return null; }
   if (!/(^|\.)(drive|docs|drive\.usercontent)\.google\.com$/.test(url.hostname)) return null;
-  m = /\/(?:file\/d|uc|open)\/([A-Za-z0-9_-]{10,})/.exec(url.pathname) || /\/d\/([A-Za-z0-9_-]{10,})/.exec(url.pathname);
+  const m = /\/(?:file\/d|uc|open)\/([A-Za-z0-9_-]{10,})/.exec(url.pathname) || /\/d\/([A-Za-z0-9_-]{10,})/.exec(url.pathname);
   if (m) return m[1];
   const id = url.searchParams.get('id');
   return id && /^[A-Za-z0-9_-]{10,}$/.test(id) ? id : null;
@@ -230,12 +241,27 @@ function putWithProgress(url, blob, onProgress, signal) {
 }
 
 /**
- * Uploads `blob` as `fileName`, replacing `existingId` when given (the link stays the same), and
- * makes it readable by anyone with the link. Resolves { fileId, linkChanged }.
+ * Before a long export, makes sure this Google account may overwrite the file behind a link it
+ * was handed (Update a link I already sent). With drive.file only files this app's Google Cloud
+ * project created in this account are visible, so a link from another account reads as missing.
  */
-export async function publishPackage(blob, fileName, existingId, onProgress, signal) {
+export async function checkCanReplace(fileId) {
+  const r = await authed(`${API}/${encodeURIComponent(fileId)}?fields=id,trashed,capabilities(canEdit)`);
+  if (r.status === 403 || r.status === 404) throw new DriveError('notYours');
+  if (!r.ok) throw await apiFailure(r);
+  const file = await r.json();
+  if (file.trashed === true || file.capabilities?.canEdit !== true) throw new DriveError('notYours');
+}
+
+/**
+ * Uploads `blob` as `fileName`, replacing `existingId` when given (the link stays the same), and
+ * makes it readable by anyone with the link. Resolves { fileId, linkChanged }. With `keepLink`
+ * (a link the user pasted to update) a missing file is an error, never a quiet new link.
+ */
+export async function publishPackage(blob, fileName, existingId, onProgress, signal, keepLink = false) {
   let linkChanged = false;
   let session = await startSession(fileName, blob.size, existingId);
+  if (keepLink && (session.status === 403 || session.status === 404)) throw new DriveError('notYours');
   if (session.status === 404 && existingId) {
     // Deleted from Drive by hand: it can only be a new file now.
     session = await startSession(fileName, blob.size, null);
