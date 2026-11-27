@@ -560,6 +560,22 @@ progress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--prima
 .pl-mark { position: absolute; top: -4px; width: 3px; height: 18px; margin-left: -1px; background: var(--warning); border-radius: 2px; }
 .pl-range { position: absolute; top: 0; height: 10px; background: rgba(245, 158, 75, .55); border-radius: 5px; }
 .pl-study { justify-content: center; flex-wrap: wrap; padding-top: 4px; }
+.pl-stagewrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.pl-stagewrap > .pl-stage { flex: 1; }
+.pl-note { position: absolute; left: 16px; right: 16px; bottom: 12px; margin: 0 auto; width: fit-content; max-width: calc(100% - 32px); display: flex; gap: 6px; align-items: flex-start; padding: 8px 12px; border-radius: 12px; background: rgba(0, 0, 0, .72); color: #fff; font-size: 16px; line-height: 1.35; pointer-events: none; }
+.pl-note svg { flex: none; color: var(--primary); margin-top: 2px; }
+.pl-note span { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pl-markerdots { position: absolute; left: 0; right: 0; top: 50%; height: 0; z-index: 2; pointer-events: none; }
+.pl-dot { position: absolute; top: -13px; width: 26px; height: 26px; margin-left: -13px; padding: 0; border: 0; background: transparent; pointer-events: auto; cursor: pointer; }
+.pl-dot::after { content: ''; position: absolute; left: 8px; top: 8px; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 1.5px #fff; }
+.pl-markers { overflow-x: auto; padding-top: 6px; scrollbar-width: none; }
+.pl-markers::-webkit-scrollbar { display: none; }
+.pl-markers > * { flex: none; }
+.pl-hint { font-size: 13px; color: #bbb; }
+.pl-mchip { padding: 0; gap: 0; }
+.pl-mjump, .pl-mmore { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 6px 4px 6px 10px; }
+.pl-mmore { padding: 6px 8px 6px 2px; color: #ccc; }
+.pl-mjump b { color: var(--primary); font-variant-numeric: tabular-nums; }
 .pl-chip {
   display: inline-flex;
   align-items: center;

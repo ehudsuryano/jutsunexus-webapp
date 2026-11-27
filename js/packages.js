@@ -8,11 +8,12 @@
 import * as db from './db.js';
 import { t } from './i18n.js';
 import { lib, uuid, commit, validGroupId, childGroups, childTechniques, subtreeGroupIds, mediaOf, guessMime } from './library.js';
+import { cleanMarkers } from './markers.js';
 import { openZip, entryBlob, buildZip, textBlob, ZipError, ZipTooBigError } from './zip.js';
 
 export const PACKAGE_FORMAT_VERSION = 1;
 export const APP_NAME = 'JutsuNexus';
-export const APP_VERSION = '1.5.1-web';
+export const APP_VERSION = '1.6.0-web';
 
 async function readJson(source, entries, name) {
   const entry = entries.get(name);
@@ -193,6 +194,7 @@ export async function importPackage(pkg, destinationGroupId, onProgress, options
         sizeBytes: entries.get(m.zipEntry)?.size ?? m.sizeBytes ?? 0,
         durationMs: m.durationMs ?? null, width: m.width ?? null, height: m.height ?? null,
         sortOrder: m.sortOrder ?? 0, createdAt: now, blobKey, thumbKey, ...(thumbOk ? { thumbOk } : {}), srcKey,
+        markers: m.type === 'VIDEO' ? cleanMarkers(m.markers) : [],
       });
       tick();
     }
@@ -299,6 +301,8 @@ export async function exportPackage(target, includeMedia, onProgress) {
           id: m.id, techniqueId: m.techniqueId, type: m.type, fileName: m.fileName, mimeType: m.mimeType,
           sizeBytes: m.sizeBytes, durationMs: m.durationMs ?? null, width: m.width ?? null, height: m.height ?? null,
           sortOrder: m.sortOrder, zipEntry: entry,
+          // Only when there are some, so packages without markers look as before.
+          ...(cleanMarkers(m.markers).length ? { markers: cleanMarkers(m.markers) } : {}),
         });
       }
     }
