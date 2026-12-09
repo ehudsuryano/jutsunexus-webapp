@@ -5,7 +5,7 @@ import {
   leadsTo, comesFrom, relatedOf, validGroupId,
 } from '../library.js';
 import { chrome, $main, nav, routes, techniqueHead, techniqueSections, section, techniqueRow, formatDuration } from '../ui.js';
-import { urlFor, mediaThumb, mediaThumbUrl, thumbNode, coverFromImage, firstVideoOf } from '../media.js';
+import { urlFor, mediaThumb, mediaThumbUrl, thumbNode, coverFromImage, firstVideoOf, retryImageFromMemory } from '../media.js';
 import { getBlob } from '../db.js';
 import { openPlayer } from '../player.js';
 import { shareExport } from '../share.js';
@@ -91,6 +91,7 @@ export function renderTechnique(id) {
 function hero(x, openAt) {
   if (x.coverKey) {
     const img = h('img', { class: 'cover', alt: '' });
+    retryImageFromMemory(img, x.coverKey);
     urlFor(x.coverKey).then((u) => { if (u) img.src = u; else img.remove(); });
     return img;
   }
@@ -108,7 +109,13 @@ function mediaTile(x, m, index, all, openAt, rerender) {
     onclick: () => { if (!document.querySelector('.media-grid.arranging')) openAt(m); },
   });
   if (m.type === 'IMAGE') {
-    urlFor(m.blobKey).then((u) => u && tile.prepend(h('img', { src: u, alt: '', loading: 'lazy', decoding: 'async' })));
+    urlFor(m.blobKey).then((u) => {
+      if (!u) return;
+      const img = h('img', { alt: '', loading: 'lazy', decoding: 'async' });
+      retryImageFromMemory(img, m.blobKey);
+      img.src = u;
+      tile.prepend(img);
+    });
   } else if (m.type === 'VIDEO') {
     tile.append(h('span', { class: 'tile-icon' }, icon('play', 32)));
     mediaThumb(m).then((r) => {

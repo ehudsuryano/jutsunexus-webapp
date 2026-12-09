@@ -44,15 +44,147 @@ export function unpin(key) { pinned.delete(key); trim(); }
 
 export function forget(keys) {
   for (const k of keys) {
-    const u = urls.get(k);
-    if (u) URL.revokeObjectURL(u);
-    urls.delete(k);
+    for (const kk of [k, `mem:${k}`]) {
+      const u = urls.get(kk);
+      if (u) URL.revokeObjectURL(u);
+      urls.delete(kk);
+    }
+    const c = videoCopies.get(k);
+    if (c) { URL.revokeObjectURL(c); videoCopies.delete(k); }
   }
+}
+
+// --- fallbacks for browsers that won't load a stored file through its own URL ----------------------
+// iOS has shipped versions where a URL made from a Blob read out of IndexedDB fails to load (17.4.1;
+// fixed in 17.5), while the same bytes play fine another way. Two other ways are tried, in order:
+//  'source' — the same URL, set on a <source> child instead of the video's src (Apple's suggested
+//             workaround for 17.4.1);
+//  'memory' — a copy of the bytes in memory, no longer tied to IndexedDB's file.
+// The way that worked is remembered so later videos start with it.
+
+export const PLAY_MODES = ['src', 'source', 'memory'];
+const PLAY_MODE_KEY = 'jn.playMode';
+
+export function preferredPlayMode() {
+  try {
+    const m = localStorage.getItem(PLAY_MODE_KEY);
+    return PLAY_MODES.includes(m) ? m : 'src';
+  } catch {
+    return 'src';
+  }
+}
+
+export function rememberPlayMode(mode) {
+  try {
+    if (mode === 'src') localStorage.removeItem(PLAY_MODE_KEY);
+    else localStorage.setItem(PLAY_MODE_KEY, mode);
+  } catch { /* private mode */ }
+}
+
+/** The modes to try, the remembered one first. */
+export function playModesInOrder() {
+  const first = preferredPlayMode();
+  return [first, ...PLAY_MODES.filter((m) => m !== first)];
+}
+
+// Copies of whole videos are kept apart and only the last two: each one holds a file in memory.
+const videoCopies = new Map(); // key -> url (insertion order = age)
+const MAX_VIDEO_COPIES = 2;
+
+/**
+ * A URL to an in-memory copy of a stored file. Photos and thumbnails share urlFor's cache;
+ * videos (`video` true) keep at most two copies.
+ */
+export async function memoryUrlFor(key, type, video = false) {
+  if (!key) return null;
+  const cache = video ? videoCopies : urls;
+  const k = video ? key : `mem:${key}`;
+  if (cache.has(k)) return cache.get(k);
+  const blob = await db.getBlob(key);
+  if (!blob) return null;
+  const copy = new Blob([await blob.arrayBuffer()], { type: type || blob.type });
+  if (cache.has(k)) return cache.get(k);
+  const url = URL.createObjectURL(copy);
+  cache.set(k, url);
+  if (video) {
+    for (const [ok, ou] of videoCopies) {
+      if (videoCopies.size <= MAX_VIDEO_COPIES) break;
+      URL.revokeObjectURL(ou);
+      videoCopies.delete(ok);
+    }
+  } else {
+    trim();
+  }
+  return url;
+}
+
+function playableType(video, mime) {
+  try { return mime && video.canPlayType(mime) ? mime : null; } catch { return null; }
+}
+
+/**
+ * Points a video at a stored file in one of PLAY_MODES. Resolves false when the file is missing.
+ * An error from a <source> child doesn't bubble: listen for 'error' on the video with capture.
+ */
+export async function setVideoSource(video, key, mime, mode, fragment = '') {
+  video.removeAttribute('src');
+  video.replaceChildren();
+  const url = mode === 'memory' ? await memoryUrlFor(key, mime, true) : await urlFor(key);
+  if (!url) return false;
+  if (mode === 'src') {
+    video.src = url + fragment;
+  } else {
+    const source = document.createElement('source');
+    source.src = url + fragment;
+    const type = playableType(video, mime);
+    if (type) source.type = type;
+    video.append(source);
+    video.load();
+  }
+  return true;
+}
+
+/** Gives an <img> of a stored file one retry from an in-memory copy if its URL fails to load. */
+export function retryImageFromMemory(img, key) {
+  if (!key) return;
+  img.addEventListener('error', async () => {
+    const u = await memoryUrlFor(key).catch(() => null);
+    if (u && img.isConnected) img.src = u;
+  }, { once: true });
+}
+
+/** An error listener for a video showing a stored file: on failure, moves on to the next mode. */
+export function withPlayFallback(video, key, mime, { fragment = '', onGiveUp = () => {}, onWorked = () => {} } = {}) {
+  const modes = playModesInOrder();
+  let i = 0;
+  let settled = false;
+  let firstError = null; // the first real MediaError; a <source> failure carries none
+  const tryNext = async () => {
+    i += 1;
+    if (!video.isConnected) { settled = true; return; } // the viewer moved on
+    if (i >= modes.length) { settled = true; onGiveUp(modes, firstError); return; }
+    const ok = await setVideoSource(video, key, mime, modes[i], fragment).catch(() => false);
+    if (!ok) { settled = true; onGiveUp(modes.slice(0, i + 1), firstError); }
+  };
+  video.addEventListener('error', () => {
+    if (settled) return;
+    if (!firstError && video.error) firstError = { code: video.error.code, message: video.error.message || '' };
+    tryNext();
+  }, true);
+  video.addEventListener('loadedmetadata', () => {
+    if (settled) return;
+    settled = true;
+    rememberPlayMode(modes[i]);
+    onWorked(modes[i]);
+  });
+  return setVideoSource(video, key, mime, modes[0], fragment).catch(() => false);
 }
 
 export function forgetAll() {
   for (const u of urls.values()) URL.revokeObjectURL(u);
   urls.clear();
+  for (const u of videoCopies.values()) URL.revokeObjectURL(u);
+  videoCopies.clear();
 }
 
 // --- probing ------------------------------------------------------------------------------------
@@ -277,12 +409,12 @@ function storedThumbOk(m) {
  * { video: url } (the paused clip itself, for browsers that can't copy frames). null = an icon.
  */
 export async function mediaThumb(m) {
-  if (m.type === 'IMAGE') { const u = await urlFor(m.blobKey); return u ? { img: u } : null; }
+  if (m.type === 'IMAGE') { const u = await urlFor(m.blobKey); return u ? { img: u, key: m.blobKey } : null; }
   if (m.type !== 'VIDEO') return null;
-  const live = async () => { const u = await urlFor(m.blobKey); return u ? { video: `${u}#t=0.5` } : null; };
+  const live = async () => { const u = await urlFor(m.blobKey); return u ? { video: `${u}#t=0.5`, key: m.blobKey, mime: m.mimeType } : null; };
   if (m.thumbKey && (await storedThumbOk(m))) {
     const u = await urlFor(m.thumbKey);
-    if (u) return { img: u };
+    if (u) return { img: u, key: m.thumbKey };
   }
   if (!canCopyFrames()) return live();
   if (!pendingThumbs.has(m.id)) {
@@ -296,7 +428,7 @@ export async function mediaThumb(m) {
     })().catch(() => null));
   }
   const u = await pendingThumbs.get(m.id);
-  return u ? { img: u } : live();
+  return u ? { img: u, key: `th:${m.id}` } : live();
 }
 
 /** Only a stored image (for covers made from a video frame); null where frames can't be copied. */
@@ -309,7 +441,7 @@ export async function mediaThumbUrl(m) {
 export async function techniqueThumb(t) {
   if (t.coverKey) {
     const u = await urlFor(t.coverKey);
-    if (u) return { img: u };
+    if (u) return { img: u, key: t.coverKey };
   }
   const firstVideo = mediaOf(t.id).find((m) => m.type === 'VIDEO');
   return firstVideo ? mediaThumb(firstVideo) : null;
@@ -318,7 +450,12 @@ export async function techniqueThumb(t) {
 /** The element for a thumbnail result: an <img>, or a paused muted video showing one frame. */
 export function thumbNode(res) {
   if (!res) return null;
-  if (res.img) return Object.assign(document.createElement('img'), { src: res.img, alt: '', decoding: 'async' });
+  if (res.img) {
+    const img = Object.assign(document.createElement('img'), { alt: '', decoding: 'async' });
+    retryImageFromMemory(img, res.key);
+    img.src = res.img;
+    return img;
+  }
   const v = document.createElement('video');
   v.muted = true;
   v.playsInline = true;
@@ -328,6 +465,14 @@ export function thumbNode(res) {
   v.tabIndex = -1;
   v.setAttribute('aria-hidden', 'true');
   v.className = 'thumb-video';
+  // A paused clip as a thumbnail: retried as a <source>, never copied into memory (a whole video per tile).
+  if (res.key) {
+    v.addEventListener('error', () => {
+      if (v.dataset.retried) return;
+      v.dataset.retried = '1';
+      setVideoSource(v, res.key, res.mime, 'source', '#t=0.5').catch(() => {});
+    }, true);
+  }
   v.src = res.video;
   return v;
 }

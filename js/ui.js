@@ -95,7 +95,7 @@ export function groupRow(g) {
   const sub = childGroups(g.id).length;
   const tech = countTechniquesUnder(g.id);
   return h('a', { class: 'item', href: `#${routes.group(g.id)}` },
-    thumbBox('group', g.coverKey ? () => urlFor(g.coverKey) : null, null, subscriptionOfGroup(g.id) ? 'school' : null),
+    thumbBox('group', g.coverKey ? () => urlFor(g.coverKey).then((u) => (u ? { img: u, key: g.coverKey } : null)) : null, null, subscriptionOfGroup(g.id) ? 'school' : null),
     h('span', { class: 'item-body' },
       h('span', { class: 'item-title', dir: 'auto' }, g.name),
       h('span', { class: 'item-meta' }, [sub > 0 ? tn('count.groups', sub) : null, tn('count.techniques', tech)].filter(Boolean).join(' • '))));

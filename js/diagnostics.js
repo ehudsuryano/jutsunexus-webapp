@@ -14,7 +14,7 @@ import * as db from './db.js';
 import { h, icon } from './dom.js';
 import { t } from './i18n.js';
 import { lib } from './library.js';
-import { frameCopyState } from './media.js';
+import { frameCopyState, preferredPlayMode, setVideoSource, PLAY_MODES } from './media.js';
 import { isIos, isStandalone } from './ui.js';
 import { APP_VERSION } from './packages.js';
 
@@ -61,8 +61,8 @@ export function storageHealth() {
 const MEDIA_ERRORS = { 1: 'aborted', 2: 'network', 3: 'decode', 4: 'not supported' };
 
 /** Remembers the last video that failed to play, for the report. Returns a short code to show. */
-export function recordPlayError(m, video) {
-  const err = video && video.error;
+/** `err`: a MediaError, or { code, message } kept from an earlier attempt. */
+export function recordPlayError(m, err, tried = []) {
   const code = err ? err.code : 0;
   const entry = {
     at: new Date().toISOString(),
@@ -71,6 +71,7 @@ export function recordPlayError(m, video) {
     message: (err && err.message) || '',
     mime: m.mimeType || '',
     size: m.sizeBytes || 0,
+    tried: tried.join(','),
   };
   try { localStorage.setItem(PLAY_ERROR_KEY, JSON.stringify(entry)); } catch { /* private mode */ }
   return `${code} ${entry.kind}`;
@@ -151,7 +152,8 @@ export async function diagnosticsReport() {
   }
 
   const err = lastPlayError();
-  add('last play error', err ? `${err.code} ${err.kind} ${err.message} (${err.mime}, ${err.size} B, ${err.at})` : 'none');
+  add('play mode', preferredPlayMode());
+  add('last play error', err ? `${err.code} ${err.kind} ${err.message} (${err.mime}, ${err.size} B, tried ${err.tried || 'src'}, ${err.at})` : 'none');
   return lines;
 }
 
@@ -166,9 +168,10 @@ function waitFor(target, okEvent, ms) {
       const e = target.error;
       reject(new Error(e ? `media error ${e.code} ${MEDIA_ERRORS[e.code] || ''} ${e.message || ''}`.trim() : 'media error'));
     };
-    const done = () => { clearTimeout(timer); target.removeEventListener(okEvent, ok); target.removeEventListener('error', bad); };
+    // Capture: an error from a <source> child doesn't bubble.
+    const done = () => { clearTimeout(timer); target.removeEventListener(okEvent, ok); target.removeEventListener('error', bad, true); };
     target.addEventListener(okEvent, ok);
-    target.addEventListener('error', bad);
+    target.addEventListener('error', bad, true);
   });
 }
 
@@ -202,7 +205,6 @@ export async function videoTest() {
     return lines;
   }
 
-  const url = URL.createObjectURL(blob);
   const v = document.createElement('video');
   v.muted = true;
   v.playsInline = true;
@@ -211,14 +213,22 @@ export async function videoTest() {
   Object.assign(v.style, { position: 'fixed', left: '-10px', top: '-10px', width: '2px', height: '2px', opacity: '0', pointerEvents: 'none' });
   document.body.append(v);
   try {
-    v.src = url;
-    try {
-      await waitFor(v, 'loadedmetadata', 15000);
-      add('metadata', `ok, ${v.videoWidth}x${v.videoHeight}, ${Number.isFinite(v.duration) ? v.duration.toFixed(1) : '?'} s`);
-    } catch (e) {
-      add('metadata', `failed: ${e.message}`);
-      return lines;
+    // Every way the player can load a stored video (media.js PLAY_MODES), each on its own.
+    let loaded = false;
+    for (const mode of PLAY_MODES) {
+      try {
+        const waiting = waitFor(v, 'loadedmetadata', 15000);
+        waiting.catch(() => {}); // awaited below unless the file is missing
+        if (!(await setVideoSource(v, m.blobKey, m.mimeType, mode))) { add(`load (${mode})`, 'file missing'); continue; }
+        await waiting;
+        add(`load (${mode})`, `ok, ${v.videoWidth}x${v.videoHeight}, ${Number.isFinite(v.duration) ? v.duration.toFixed(1) : '?'} s`);
+        loaded = true;
+        break;
+      } catch (e) {
+        add(`load (${mode})`, `failed: ${e.message}`);
+      }
     }
+    if (!loaded) return lines;
     try {
       if (v.readyState < 2) await waitFor(v, 'loadeddata', 8000);
       v.currentTime = Math.min(0.5, (v.duration || 1) / 3);
@@ -236,9 +246,9 @@ export async function videoTest() {
     }
   } finally {
     v.removeAttribute('src');
+    v.replaceChildren();
     v.load();
     v.remove();
-    URL.revokeObjectURL(url);
   }
   return lines;
 }

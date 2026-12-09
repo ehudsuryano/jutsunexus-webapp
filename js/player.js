@@ -11,7 +11,7 @@
  */
 import { h, icon, iconButton, sheet, fill } from './dom.js';
 import { t, isRtl } from './i18n.js';
-import { urlFor, pin, unpin } from './media.js';
+import { urlFor, pin, unpin, withPlayFallback, retryImageFromMemory } from './media.js';
 import { lib, commit, uuid } from './library.js';
 import { lockOfTechnique } from './subscriptions.js';
 import { cleanMarkers, MARKER_NOTE_MAX } from './markers.js';
@@ -288,7 +288,7 @@ export function openPlayer(items, startIndex = 0, options = {}) {
     nextBtn.hidden = items.length < 2;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
-    if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
+    if (video) { video.pause(); video.removeAttribute('src'); video.replaceChildren(); video.load(); }
     video = null;
     stage.replaceChildren(h('p', { class: 'pl-msg' }, t('common.loading')));
     videoBar.hidden = m.type !== 'VIDEO';
@@ -302,7 +302,7 @@ export function openPlayer(items, startIndex = 0, options = {}) {
     if (!url) { stage.replaceChildren(h('p', { class: 'pl-msg' }, t('player.missing'))); return; }
 
     if (m.type === 'VIDEO') {
-      video = h('video', { src: url, playsinline: true, autoplay: true, preload: 'auto' });
+      video = h('video', { playsinline: true, autoplay: true, preload: 'auto' });
       video.setAttribute('playsinline', '');
       video.setAttribute('webkit-playsinline', '');
       video.addEventListener('loadedmetadata', () => {
@@ -316,22 +316,31 @@ export function openPlayer(items, startIndex = 0, options = {}) {
         setPlayIcon();
         if (options.playlist && state.index < items.length - 1) go(1);
       });
-      video.addEventListener('error', () => {
-        const code = recordPlayError(m, video);
+      const v = video;
+      const cantPlay = (tried, firstError) => {
+        if (video !== v) return;
+        const code = recordPlayError(m, firstError || v.error, tried);
         const msg = h('div', { class: 'pl-msg' },
           h('p', {}, t('player.cantPlay')),
           h('p', { class: 'small muted', dir: 'ltr' }, t('diag.errorCode', { code })));
         stage.replaceChildren(msg);
         storageHealth().then(({ problem }) => { if (problem) msg.append(healthWarning(problem, { compact: true })); }).catch(() => {});
-      });
+      };
       video.addEventListener('click', togglePlay);
       stage.replaceChildren(video);
+      // The stored file's own URL first; if this browser won't load it, the other ways (media.js).
+      const found = await withPlayFallback(video, m.blobKey, m.mimeType, { onGiveUp: cantPlay });
+      if (video !== v) return;
+      if (!found) { stage.replaceChildren(h('p', { class: 'pl-msg' }, t('player.missing'))); return; }
       applyStudy();
       setPlayIcon();
       // iOS refuses autoplay with sound once the tap that opened us is "used up": stay paused.
       video.play().catch(() => setPlayIcon());
     } else if (m.type === 'IMAGE') {
-      stage.replaceChildren(h('img', { src: url, alt: m.fileName }));
+      const img = h('img', { alt: m.fileName });
+      retryImageFromMemory(img, m.blobKey);
+      img.src = url;
+      stage.replaceChildren(img);
     } else {
       stage.replaceChildren(h('div', { class: 'pl-doc' },
         icon('doc', 48),
@@ -379,7 +388,7 @@ export function openPlayer(items, startIndex = 0, options = {}) {
   function close(fromHistory) {
     if (!root.isConnected) return;
     if (raf) cancelAnimationFrame(raf);
-    if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
+    if (video) { video.pause(); video.removeAttribute('src'); video.replaceChildren(); video.load(); }
     root.remove();
     document.body.classList.remove('no-scroll');
     document.removeEventListener('keydown', onKey);
