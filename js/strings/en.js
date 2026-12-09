@@ -20,7 +20,7 @@ export const en = {
   'count.videos': { one: '{n} video', other: '{n} videos' },
 
   'boot.noStorageTitle': 'This browser won’t let JutsuNexus store your library',
-  'boot.noStorageBody': 'Private browsing blocks the storage the library needs. Open this page in a normal Safari or Chrome tab.',
+  'boot.noStorageBody': 'Private browsing blocks the storage the library needs. Open this page in a normal Safari or Chrome tab. On an iPhone, Lockdown Mode can block it too: see Settings › Privacy & Security › Lockdown Mode.',
   'boot.updateReady': 'A new version of JutsuNexus is ready.',
   'boot.updateNow': 'Update',
 
@@ -456,4 +456,23 @@ export const en = {
   'scan.denied': 'JutsuNexus isn’t allowed to use the camera. Allow it in the browser’s site settings and try again.',
   'scan.noCamera': 'No camera could be opened on this device.',
   'scan.noDecoder': 'The QR reader couldn’t load. Check the connection and try again.',
+
+  'diag.title': 'Videos not working?',
+  'diag.body': 'If thumbnails stay empty or videos won’t play, run the test and send the report to whoever shared the library with you.',
+  'diag.show': 'Show report',
+  'diag.test': 'Test a video',
+  'diag.testing': 'Testing the first video…',
+  'diag.copy': 'Copy report',
+  'diag.copied': 'Report copied. Paste it into a message.',
+  'diag.copyFailed': 'Couldn’t copy. Take a screenshot of the report instead.',
+  'diag.details': 'Details',
+  'diag.errorCode': 'Error {code}',
+  'diag.lockdownTitle': 'Lockdown Mode may be stopping videos',
+  'diag.lockdownBody': 'This iPhone seems to have Lockdown Mode on. It turns off web features JutsuNexus needs in every browser on the phone, so thumbnails and videos may not work. You can keep Lockdown Mode and exclude just your browser or this site.',
+  'diag.bytesTitle': 'This browser won’t store videos properly',
+  'diag.bytesBody': 'It refused to save videos as files, so they are kept in a form iPhones often can’t play. Private browsing and Lockdown Mode both cause this.',
+  'diag.fixLockdown1': 'Open Settings › Privacy & Security › Lockdown Mode › Configure Web Browsing, and exclude Safari (or the browser you use). Or in Safari, tap aA in the address bar › Website Settings, and turn off Lockdown Mode for this site.',
+  'diag.fixLockdown2': 'Close the browser completely and open JutsuNexus again.',
+  'diag.fixPrivate': 'Make sure this isn’t a Private browsing tab. If it is, open JutsuNexus in a normal tab.',
+  'diag.fixReimport': 'If videos still don’t play, back up anything you added yourself, delete the library (More › Delete everything) and import it again.',
 };

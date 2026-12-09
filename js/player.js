@@ -15,6 +15,7 @@ import { urlFor, pin, unpin } from './media.js';
 import { lib, commit, uuid } from './library.js';
 import { lockOfTechnique } from './subscriptions.js';
 import { cleanMarkers, MARKER_NOTE_MAX } from './markers.js';
+import { recordPlayError, storageHealth, healthWarning } from './diagnostics.js';
 
 const SPEEDS = [1, 0.5, 0.25];
 
@@ -316,7 +317,12 @@ export function openPlayer(items, startIndex = 0, options = {}) {
         if (options.playlist && state.index < items.length - 1) go(1);
       });
       video.addEventListener('error', () => {
-        stage.replaceChildren(h('p', { class: 'pl-msg' }, t('player.cantPlay')));
+        const code = recordPlayError(m, video);
+        const msg = h('div', { class: 'pl-msg' },
+          h('p', {}, t('player.cantPlay')),
+          h('p', { class: 'small muted', dir: 'ltr' }, t('diag.errorCode', { code })));
+        stage.replaceChildren(msg);
+        storageHealth().then(({ problem }) => { if (problem) msg.append(healthWarning(problem, { compact: true })); }).catch(() => {});
       });
       video.addEventListener('click', togglePlay);
       stage.replaceChildren(video);

@@ -136,6 +136,12 @@ export async function getBlob(key) {
   return fromStored(await get('blobs', key)) || null;
 }
 
+/** Keys of every stored file, without reading any bytes (diagnostics: which files are missing). */
+export async function blobKeys() {
+  const db = await openDb();
+  return request(db.transaction('blobs').objectStore('blobs').getAllKeys());
+}
+
 export async function deleteBlobs(keys) {
   await write(keys.filter(Boolean).map((k) => ({ store: 'blobs', del: k })));
 }

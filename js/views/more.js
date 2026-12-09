@@ -11,6 +11,7 @@ import { shareExport } from '../share.js';
 import { installHint } from './library.js';
 import { ANDROID_APP_URL } from '../links.js';
 import { APP_VERSION } from '../packages.js';
+import { storageHealth, healthWarning, diagnosticsReport, videoTest } from '../diagnostics.js';
 
 export function renderMore() {
   chrome({ title: t('more.title'), tab: 'more' });
@@ -53,7 +54,13 @@ export function renderMore() {
   const photo = h('select', { class: 'field', 'aria-label': t('more.photoQuality'), onchange: (e) => { setPref('photoQuality', e.target.value); toast(t('editor.saved')); } },
     PHOTO_QUALITIES.map((q) => h('option', { value: q, selected: getPref('photoQuality') === q }, t(`quality.${q}`))));
 
+  const problemSlot = h('div');
+  storageHealth().then(({ problem }) => {
+    if (problem) fill(problemSlot, h('div', { class: 'card diag-problem' }, healthWarning(problem)));
+  }).catch(() => {});
+
   fill($main(),
+    problemSlot,
     profileSlot,
     h('div', { class: 'card' },
       h('h2', {}, t('more.libraryTitle')),
@@ -81,6 +88,7 @@ export function renderMore() {
     h('div', { class: 'card' },
       h('h2', {}, t('more.privacyTitle')),
       h('p', {}, t('more.privacyBody'))),
+    diagnosticsCard(),
     h('div', { class: 'card danger-card' },
       h('h2', {}, t('more.deleteAllTitle')),
       h('p', {}, t('more.deleteAllBody')),
@@ -98,6 +106,49 @@ export function renderMore() {
         },
       }, icon('trash', 20), t('more.deleteAllOk'))),
     h('p', { class: 'about small muted' }, t('more.version', { version: APP_VERSION })));
+}
+
+// --- diagnostics: what to send when videos or thumbnails don't work ---------------------------------
+
+function diagnosticsCard() {
+  const report = h('pre', { class: 'diag-report', dir: 'ltr', hidden: true });
+  let lines = [];
+  const show = (more) => {
+    lines = more;
+    report.textContent = lines.join('\n');
+    report.hidden = false;
+  };
+  const run = async (btn, work) => {
+    btn.disabled = true;
+    try { await work(); } finally { btn.disabled = false; }
+  };
+  const showBtn = h('button', { class: 'btn tonal', type: 'button', onclick: () => run(showBtn, async () => show(await diagnosticsReport())) }, t('diag.show'));
+  const testBtn = h('button', {
+    class: 'btn tonal', type: 'button',
+    onclick: () => run(testBtn, async () => {
+      toast(t('diag.testing'));
+      const base = await diagnosticsReport();
+      show([...base, '', ...(await videoTest())]);
+    }),
+  }, icon('play', 20), t('diag.test'));
+  const copyBtn = h('button', {
+    class: 'btn', type: 'button',
+    onclick: () => run(copyBtn, async () => {
+      if (!lines.length) show(await diagnosticsReport());
+      const text = `JutsuNexus web diagnostics\n${lines.join('\n')}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        toast(t('diag.copied'));
+      } catch {
+        try { await navigator.share({ text }); } catch { toast(t('diag.copyFailed'), 4000); }
+      }
+    }),
+  }, t('diag.copy'));
+  return h('div', { class: 'card', id: 'diagnostics' },
+    h('h2', {}, t('diag.title')),
+    h('p', {}, t('diag.body')),
+    h('div', { class: 'row' }, showBtn, testBtn, copyBtn),
+    report);
 }
 
 // --- profile (the app's Profile: who you are and what you train) -----------------------------------

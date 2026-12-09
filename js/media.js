@@ -111,6 +111,8 @@ function setFrameCopy(v) {
 }
 let blankCopies = 0;
 export const canCopyFrames = () => frameCopy !== 'no';
+/** 'yes' | 'no' | 'unknown', for diagnostics. */
+export const frameCopyState = () => frameCopy;
 
 let probeChain = Promise.resolve();
 

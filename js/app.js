@@ -11,7 +11,8 @@ import { load } from './library.js';
 import { loadSubscriptions } from './subscriptions.js';
 import { applyDocumentLanguage, t } from './i18n.js';
 import { $main, trackRoute, nav } from './ui.js';
-import { h, fill, toast } from './dom.js';
+import { h, fill, toast, infoDialog } from './dom.js';
+import { warnAtStartup } from './diagnostics.js';
 import { renderGroup, renderSearch } from './views/library.js';
 import { renderTechnique } from './views/technique.js';
 import { renderTechniqueEditor, renderGroupEditor } from './views/editors.js';
@@ -86,6 +87,12 @@ async function boot() {
   window.addEventListener('hashchange', route);
   route();
   registerServiceWorker();
+  warnAtStartup((warning) => {
+    const close = infoDialog(warning,
+      h('div', { class: 'dialog-actions' },
+        h('button', { class: 'btn tonal', type: 'button', onclick: () => { close(); nav('/more'); } }, t('diag.details')),
+        h('button', { class: 'btn', type: 'button', onclick: () => close() }, t('common.close'))));
+  }).catch(() => { /* a bonus, never in the way */ });
 }
 
 function registerServiceWorker() {
