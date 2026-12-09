@@ -12,6 +12,7 @@
  * `coverKey`, `blobKey` and `thumbKey` are keys in the `blobs` store.
  */
 import * as db from './db.js';
+import { fixAvcLevel, playableVideo } from './avcfix.js';
 
 export const DIFFICULTIES = ['UNSPECIFIED', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'EXPERT'];
 export const CLASSIFICATIONS = ['UNSPECIFIED', 'OFFENSE', 'DEFENSE', 'COUNTER', 'TRANSITION'];
@@ -290,14 +291,16 @@ export function guessMime(name) {
 export async function addMediaFiles(techniqueId, files, probe, onEach) {
   let order = mediaOf(techniqueId).reduce((n, m) => Math.max(n, m.sortOrder ?? 0), 0);
   const added = [];
-  for (const file of files) {
-    const mimeType = file.type || guessMime(file.name);
-    const type = mediaTypeFor(mimeType, file.name);
+  for (const picked of files) {
+    const mimeType = picked.type || guessMime(picked.name);
+    const type = mediaTypeFor(mimeType, picked.name);
+    // A video labelled with an H.264 level iPhones refuse gets the right label (avcfix.js).
+    const file = type === 'VIDEO' ? await playableVideo(picked) : picked;
     const id = uuid();
     const info = type === 'VIDEO' || type === 'IMAGE' ? await probe(file, type).catch(() => ({})) : {};
     const row = {
-      id, techniqueId, type, fileName: file.name || `${type.toLowerCase()}_${Date.now()}`, mimeType,
-      sizeBytes: file.size, durationMs: info.durationMs ?? null, width: info.width ?? null, height: info.height ?? null,
+      id, techniqueId, type, fileName: picked.name || `${type.toLowerCase()}_${Date.now()}`, mimeType,
+      sizeBytes: file.size, ...(type === 'VIDEO' ? { levelOk: true } : {}), durationMs: info.durationMs ?? null, width: info.width ?? null, height: info.height ?? null,
       sortOrder: ++order, createdAt: Date.now(), blobKey: `m:${id}`, thumbKey: info.thumb ? `th:${id}` : null, thumbOk: !!info.thumb,
     };
     const blobs = [[row.blobKey, file]];
@@ -309,6 +312,44 @@ export async function addMediaFiles(techniqueId, files, probe, onEach) {
   const t = lib.techniques.get(techniqueId);
   if (t) await commit({ techniques: [{ ...t, modifiedAt: Date.now() }] });
   return added;
+}
+
+/** Stored videos not yet checked for an H.264 level iPhones refuse. */
+export function videosToCheck() {
+  return [...lib.media.values()].filter((m) => m.type === 'VIDEO' && !m.levelOk);
+}
+
+/**
+ * One pass over stored videos that predate the level fix (avcfix.js): each is checked once, and a
+ * mislabelled one is rewritten with the right label. Rows and files change together, one video per
+ * transaction, so an interrupted pass just resumes next time. Resolves the rows it rewrote.
+ */
+export async function fixStoredVideoLevels(onProgress) {
+  const todo = videosToCheck();
+  const fixed = [];
+  const checked = [];
+  for (let i = 0; i < todo.length; i++) {
+    if (onProgress) onProgress(i, todo.length);
+    const m = todo[i];
+    try {
+      const blob = await db.getBlob(m.blobKey);
+      if (!blob) continue; // missing: nothing to fix, and the report counts it
+      const r = await fixAvcLevel(blob);
+      const fresh = lib.media.get(m.id);
+      if (!fresh) continue;
+      if (r) {
+        await commit({ media: [{ ...fresh, levelOk: true }], blobs: [[m.blobKey, r.blob]] });
+        fixed.push({ ...fresh, from: r.from, to: r.to });
+      } else {
+        checked.push({ ...fresh, levelOk: true });
+      }
+    } catch {
+      // Left unmarked: tried again next time.
+    }
+  }
+  if (checked.length) await commit({ media: checked }).catch(() => {});
+  if (onProgress) onProgress(todo.length, todo.length);
+  return fixed;
 }
 
 export async function setThumb(mediaId, blob) {

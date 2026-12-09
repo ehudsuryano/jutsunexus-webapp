@@ -17,6 +17,7 @@ import { lib } from './library.js';
 import { frameCopyState, preferredPlayMode, setVideoSource, PLAY_MODES } from './media.js';
 import { isIos, isStandalone } from './ui.js';
 import { APP_VERSION } from './packages.js';
+import { avcInfo, levelText } from './avcfix.js';
 
 const PLAY_ERROR_KEY = 'jn.lastPlayError';
 const DISMISS_KEY = 'jn.healthDismissed';
@@ -153,6 +154,10 @@ export async function diagnosticsReport() {
 
   const err = lastPlayError();
   add('play mode', preferredPlayMode());
+  let levelFix = null;
+  try { levelFix = JSON.parse(localStorage.getItem('jn.levelFix') || 'null'); } catch { /* private mode */ }
+  add('videos checked for level', `${videos.filter((m) => m.levelOk).length} of ${videos.length}`);
+  add('level fix', levelFix ? `${levelFix.count} relabelled ${levelText(levelFix.from)} -> ${levelText(levelFix.to)} (${levelFix.at})` : 'none needed');
   add('last play error', err ? `${err.code} ${err.kind} ${err.message} (${err.mime}, ${err.size} B, tried ${err.tried || 'src'}, ${err.at})` : 'none');
   return lines;
 }
@@ -195,6 +200,8 @@ export async function videoTest() {
   }
   if (!blob) { add('read', 'file missing'); return lines; }
   add('read', `${blob.size} B, type "${blob.type}", ${blob instanceof File ? 'File' : 'Blob'}`);
+  const avc = await avcInfo(blob);
+  add('h264', avc ? `level ${levelText(avc.level)}, ${avc.width}x${avc.height}, ${avc.refFrames} ref frames` : 'not found');
 
   try {
     const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());

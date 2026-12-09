@@ -28,6 +28,7 @@ export const he = {
 
   'boot.noStorageTitle': 'הדפדפן הזה לא מאפשר ל-JutsuNexus לשמור את הספרייה',
   'boot.noStorageBody': 'גלישה פרטית חוסמת את האחסון שהספרייה צריכה. פתחו את הדף בלשונית רגילה של Safari או Chrome. באייפון גם מצב נעילה (Lockdown Mode) יכול לחסום אותו: הגדרות › פרטיות ואבטחה › מצב נעילה.',
+  'boot.checkingVideos': 'מכין את הסרטונים למכשיר הזה… {done} מתוך {total}',
   'boot.updateReady': 'גרסה חדשה של JutsuNexus מוכנה.',
   'boot.updateNow': 'עדכון',
 

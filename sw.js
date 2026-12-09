@@ -5,7 +5,7 @@
  * Bump VERSION with every release: the new worker caches the new files, and the page offers an
  * "Update" button that swaps it in.
  */
-const VERSION = 'jn-web-1.6.2';
+const VERSION = 'jn-web-1.6.3';
 const FILES = [
   './',
   'index.html',
@@ -31,6 +31,7 @@ const FILES = [
   'js/app.js',
   'js/db.js',
   'js/diagnostics.js',
+  'js/avcfix.js',
   'js/dom.js',
   'js/i18n.js',
   'js/library.js',

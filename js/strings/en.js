@@ -21,6 +21,7 @@ export const en = {
 
   'boot.noStorageTitle': 'This browser won’t let JutsuNexus store your library',
   'boot.noStorageBody': 'Private browsing blocks the storage the library needs. Open this page in a normal Safari or Chrome tab. On an iPhone, Lockdown Mode can block it too: see Settings › Privacy & Security › Lockdown Mode.',
+  'boot.checkingVideos': 'Getting videos ready for this device… {done} of {total}',
   'boot.updateReady': 'A new version of JutsuNexus is ready.',
   'boot.updateNow': 'Update',
 

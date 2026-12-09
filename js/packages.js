@@ -10,10 +10,11 @@ import { t } from './i18n.js';
 import { lib, uuid, commit, validGroupId, childGroups, childTechniques, subtreeGroupIds, mediaOf, guessMime } from './library.js';
 import { cleanMarkers } from './markers.js';
 import { openZip, entryBlob, buildZip, textBlob, ZipError, ZipTooBigError } from './zip.js';
+import { playableVideo } from './avcfix.js';
 
 export const PACKAGE_FORMAT_VERSION = 1;
 export const APP_NAME = 'JutsuNexus';
-export const APP_VERSION = '1.6.2-web';
+export const APP_VERSION = '1.6.3-web';
 
 async function readJson(source, entries, name) {
   const entry = entries.get(name);
@@ -116,7 +117,9 @@ export async function importPackage(pkg, destinationGroupId, onProgress, options
   const storeEntry = async (entryName, key, type) => {
     const entry = entryName ? entries.get(entryName) : null;
     if (!entry) return false;
-    const blob = await entryBlob(source, entry, type || guessMime(entryName));
+    let blob = await entryBlob(source, entry, type || guessMime(entryName));
+    // A video labelled with an H.264 level iPhones refuse gets the right label (avcfix.js).
+    if (/^video\//.test(blob.type || '')) blob = await playableVideo(blob);
     await db.putBlob(key, blob);
     storedKeys.push(key);
     return true;
@@ -172,7 +175,8 @@ export async function importPackage(pkg, destinationGroupId, onProgress, options
       let stored = false;
       const kept = reuse && entry ? reuse(m, entry, srcKey) : null;
       if (kept) {
-        const blob = await db.getBlob(kept.blobKey).catch(() => null);
+        let blob = await db.getBlob(kept.blobKey).catch(() => null);
+        if (blob && m.type === 'VIDEO') blob = await playableVideo(blob);
         if (blob) {
           await db.putBlob(blobKey, blob);
           storedKeys.push(blobKey);
@@ -194,6 +198,7 @@ export async function importPackage(pkg, destinationGroupId, onProgress, options
         sizeBytes: entries.get(m.zipEntry)?.size ?? m.sizeBytes ?? 0,
         durationMs: m.durationMs ?? null, width: m.width ?? null, height: m.height ?? null,
         sortOrder: m.sortOrder ?? 0, createdAt: now, blobKey, thumbKey, ...(thumbOk ? { thumbOk } : {}), srcKey,
+        ...(m.type === 'VIDEO' ? { levelOk: true } : {}),
         markers: m.type === 'VIDEO' ? cleanMarkers(m.markers) : [],
       });
       tick();

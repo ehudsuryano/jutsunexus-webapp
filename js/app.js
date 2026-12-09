@@ -7,7 +7,8 @@
  *   #/graph/<group|all>[/<technique to show>]  #/map/<technique>  #/qr/<technique>  #/youtube/<technique>  #/profile
  * A technique link's own fragment (#t1.…) and ?open=<package link> are accepted on arrival too.
  */
-import { load } from './library.js';
+import { load, videosToCheck, fixStoredVideoLevels } from './library.js';
+import { forget } from './media.js';
 import { loadSubscriptions } from './subscriptions.js';
 import { applyDocumentLanguage, t } from './i18n.js';
 import { $main, trackRoute, nav } from './ui.js';
@@ -74,6 +75,20 @@ async function boot() {
       h('p', {}, t('boot.noStorageBody')),
       h('p', { class: 'small muted' }, (e && e.message) || String(e))));
     return;
+  }
+
+  // Once, before anything shows a video: relabel stored videos whose H.264 level iPhones refuse.
+  if (videosToCheck().length) {
+    const note = h('p', { class: 'loading' });
+    fill($main(), note);
+    const fixed = await fixStoredVideoLevels((done, total) => { note.textContent = t('boot.checkingVideos', { done, total }); })
+      .catch(() => []);
+    if (fixed.length) {
+      forget(fixed.map((m) => m.blobKey));
+      try {
+        localStorage.setItem('jn.levelFix', JSON.stringify({ at: new Date().toISOString(), count: fixed.length, from: fixed[0].from, to: fixed[0].to }));
+      } catch { /* private mode */ }
+    }
   }
 
   // ?open=<package link>: hand it to the import screen and drop it from the address.
