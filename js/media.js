@@ -7,6 +7,7 @@
  */
 import * as db from './db.js';
 import { lib, mediaOf, setThumb, commit } from './library.js';
+import { fixAvcLevel, needsLevelFix } from './avcfix.js';
 
 const urls = new Map(); // key -> url (insertion order = age)
 const MAX_URLS = 80;
@@ -51,6 +52,7 @@ export function forget(keys) {
     }
     const c = videoCopies.get(k);
     if (c) { URL.revokeObjectURL(c); videoCopies.delete(k); }
+    levelChecks.delete(k);
   }
 }
 
@@ -102,7 +104,9 @@ export async function memoryUrlFor(key, type, video = false) {
   if (cache.has(k)) return cache.get(k);
   const blob = await db.getBlob(key);
   if (!blob) return null;
-  const copy = new Blob([await blob.arrayBuffer()], { type: type || blob.type });
+  // A video still labelled with a level iPhones refuse is relabelled in the copy (avcfix.js).
+  const fixed = video ? await fixAvcLevel(blob) : null;
+  const copy = fixed ? fixed.blob : new Blob([await blob.arrayBuffer()], { type: type || blob.type });
   if (cache.has(k)) return cache.get(k);
   const url = URL.createObjectURL(copy);
   cache.set(k, url);
@@ -118,6 +122,17 @@ export async function memoryUrlFor(key, type, video = false) {
   return url;
 }
 
+// Whether a stored video still carries an H.264 level iPhones refuse (it should have been stored
+// relabelled; this is the safety net). Reads only the file's index, once per key.
+const levelChecks = new Map(); // key -> Promise<boolean>
+
+function stillMislabelled(key) {
+  if (!levelChecks.has(key)) {
+    levelChecks.set(key, db.getBlob(key).then((b) => (b ? needsLevelFix(b) : false)).catch(() => false));
+  }
+  return levelChecks.get(key);
+}
+
 function playableType(video, mime) {
   try { return mime && video.canPlayType(mime) ? mime : null; } catch { return null; }
 }
@@ -129,7 +144,10 @@ function playableType(video, mime) {
 export async function setVideoSource(video, key, mime, mode, fragment = '') {
   video.removeAttribute('src');
   video.replaceChildren();
-  const url = mode === 'memory' ? await memoryUrlFor(key, mime, true) : await urlFor(key);
+  // A file that still reads mislabelled plays from a relabelled copy in memory, whatever the mode.
+  const relabel = mode === 'memory' || (await stillMislabelled(key));
+  video.dataset.relabelled = relabel && mode !== 'memory' ? '1' : '';
+  const url = relabel ? await memoryUrlFor(key, mime, true) : await urlFor(key);
   if (!url) return false;
   if (mode === 'src') {
     video.src = url + fragment;
@@ -185,6 +203,7 @@ export function forgetAll() {
   urls.clear();
   for (const u of videoCopies.values()) URL.revokeObjectURL(u);
   videoCopies.clear();
+  levelChecks.clear();
 }
 
 // --- probing ------------------------------------------------------------------------------------

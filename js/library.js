@@ -12,7 +12,7 @@
  * `coverKey`, `blobKey` and `thumbKey` are keys in the `blobs` store.
  */
 import * as db from './db.js';
-import { fixAvcLevel, playableVideo } from './avcfix.js';
+import { fixAvcLevel, playableVideo, avcInfo, LEVEL_OK, MAX_PLAYABLE_LEVEL } from './avcfix.js';
 
 export const DIFFICULTIES = ['UNSPECIFIED', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'EXPERT'];
 export const CLASSIFICATIONS = ['UNSPECIFIED', 'OFFENSE', 'DEFENSE', 'COUNTER', 'TRANSITION'];
@@ -300,7 +300,7 @@ export async function addMediaFiles(techniqueId, files, probe, onEach) {
     const info = type === 'VIDEO' || type === 'IMAGE' ? await probe(file, type).catch(() => ({})) : {};
     const row = {
       id, techniqueId, type, fileName: picked.name || `${type.toLowerCase()}_${Date.now()}`, mimeType,
-      sizeBytes: file.size, ...(type === 'VIDEO' ? { levelOk: true } : {}), durationMs: info.durationMs ?? null, width: info.width ?? null, height: info.height ?? null,
+      sizeBytes: file.size, ...(type === 'VIDEO' ? { levelOk: LEVEL_OK } : {}), durationMs: info.durationMs ?? null, width: info.width ?? null, height: info.height ?? null,
       sortOrder: ++order, createdAt: Date.now(), blobKey: `m:${id}`, thumbKey: info.thumb ? `th:${id}` : null, thumbOk: !!info.thumb,
     };
     const blobs = [[row.blobKey, file]];
@@ -316,17 +316,20 @@ export async function addMediaFiles(techniqueId, files, probe, onEach) {
 
 /** Stored videos not yet checked for an H.264 level iPhones refuse. */
 export function videosToCheck() {
-  return [...lib.media.values()].filter((m) => m.type === 'VIDEO' && !m.levelOk);
+  return [...lib.media.values()].filter((m) => m.type === 'VIDEO' && m.levelOk !== LEVEL_OK);
 }
 
 /**
  * One pass over stored videos that predate the level fix (avcfix.js): each is checked once, and a
- * mislabelled one is rewritten with the right label. Rows and files change together, one video per
- * transaction, so an interrupted pass just resumes next time. Resolves the rows it rewrote.
+ * mislabelled one is stored again with the right label. The new file goes under a new key, in the
+ * same transaction as its row (the old file is dropped), and is read back to confirm the new label
+ * really landed. An interrupted pass just resumes next time.
+ * Resolves { fixed: rows rewritten (with from/to), failed: rows whose stored file still reads wrong }.
  */
 export async function fixStoredVideoLevels(onProgress) {
   const todo = videosToCheck();
   const fixed = [];
+  const failed = [];
   const checked = [];
   for (let i = 0; i < todo.length; i++) {
     if (onProgress) onProgress(i, todo.length);
@@ -337,19 +340,21 @@ export async function fixStoredVideoLevels(onProgress) {
       const r = await fixAvcLevel(blob);
       const fresh = lib.media.get(m.id);
       if (!fresh) continue;
-      if (r) {
-        await commit({ media: [{ ...fresh, levelOk: true }], blobs: [[m.blobKey, r.blob]] });
-        fixed.push({ ...fresh, from: r.from, to: r.to });
-      } else {
-        checked.push({ ...fresh, levelOk: true });
-      }
+      if (!r) { checked.push({ ...fresh, levelOk: LEVEL_OK }); continue; }
+      const blobKey = `m:${m.id}:${Date.now().toString(36)}`;
+      const row = { ...fresh, blobKey, levelOk: LEVEL_OK };
+      await commit({ media: [row], blobs: [[blobKey, r.blob]], delBlobs: [fresh.blobKey] });
+      const back = await avcInfo(await db.getBlob(blobKey));
+      const entry = { ...row, oldBlobKey: fresh.blobKey, from: r.from, to: r.to, stored: back ? back.level : 0 };
+      if (back && back.level > MAX_PLAYABLE_LEVEL) failed.push(entry);
+      else fixed.push(entry);
     } catch {
       // Left unmarked: tried again next time.
     }
   }
   if (checked.length) await commit({ media: checked }).catch(() => {});
   if (onProgress) onProgress(todo.length, todo.length);
-  return fixed;
+  return { fixed, failed };
 }
 
 export async function setThumb(mediaId, blob) {

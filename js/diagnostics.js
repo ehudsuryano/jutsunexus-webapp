@@ -17,7 +17,7 @@ import { lib } from './library.js';
 import { frameCopyState, preferredPlayMode, setVideoSource, PLAY_MODES } from './media.js';
 import { isIos, isStandalone } from './ui.js';
 import { APP_VERSION } from './packages.js';
-import { avcInfo, levelText } from './avcfix.js';
+import { avcInfo, levelText, LEVEL_OK } from './avcfix.js';
 
 const PLAY_ERROR_KEY = 'jn.lastPlayError';
 const DISMISS_KEY = 'jn.healthDismissed';
@@ -156,8 +156,12 @@ export async function diagnosticsReport() {
   add('play mode', preferredPlayMode());
   let levelFix = null;
   try { levelFix = JSON.parse(localStorage.getItem('jn.levelFix') || 'null'); } catch { /* private mode */ }
-  add('videos checked for level', `${videos.filter((m) => m.levelOk).length} of ${videos.length}`);
-  add('level fix', levelFix ? `${levelFix.count} relabelled ${levelText(levelFix.from)} -> ${levelText(levelFix.to)} (${levelFix.at})` : 'none needed');
+  add('videos checked for level', `${videos.filter((m) => m.levelOk === LEVEL_OK).length} of ${videos.length}`);
+  add('level fix', levelFix
+    ? `${levelFix.count} relabelled ${levelText(levelFix.from)} -> ${levelText(levelFix.to)}`
+      + (levelFix.stillWrong != null ? `, stored ok ${levelFix.stored}, still wrong ${levelFix.stillWrong} (reads ${levelText(levelFix.storedLevel)})` : '')
+      + ` (${levelFix.at})`
+    : 'none needed');
   add('last play error', err ? `${err.code} ${err.kind} ${err.message} (${err.mime}, ${err.size} B, tried ${err.tried || 'src'}, ${err.at})` : 'none');
   return lines;
 }
@@ -228,11 +232,11 @@ export async function videoTest() {
         waiting.catch(() => {}); // awaited below unless the file is missing
         if (!(await setVideoSource(v, m.blobKey, m.mimeType, mode))) { add(`load (${mode})`, 'file missing'); continue; }
         await waiting;
-        add(`load (${mode})`, `ok, ${v.videoWidth}x${v.videoHeight}, ${Number.isFinite(v.duration) ? v.duration.toFixed(1) : '?'} s`);
+        add(`load (${mode})`, `ok, ${v.videoWidth}x${v.videoHeight}, ${Number.isFinite(v.duration) ? v.duration.toFixed(1) : '?'} s${v.dataset.relabelled ? ' (relabelled copy)' : ''}`);
         loaded = true;
         break;
       } catch (e) {
-        add(`load (${mode})`, `failed: ${e.message}`);
+        add(`load (${mode})`, `failed: ${e.message}${v.dataset.relabelled ? " (relabelled copy)" : ""}`);
       }
     }
     if (!loaded) return lines;

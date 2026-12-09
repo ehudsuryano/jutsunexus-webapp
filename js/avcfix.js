@@ -23,9 +23,15 @@ const LEVELS = [
   [51, 983040, 36864, 184320, 300e6],
   [52, 2073600, 36864, 184320, 300e6],
 ];
+/**
+ * A video row's `levelOk` once it has been checked and, if needed, stored relabelled. 1.6.3 wrote
+ * `true` without checking that the new file was really stored, so those rows are checked again.
+ */
+export const LEVEL_OK = 2;
 /** The highest level iPhones accept. */
 export const MAX_PLAYABLE_LEVEL = 52;
 const MAX_MOOV = 16 * 1024 * 1024;
+const MAX_COPY = 512 * 1024 * 1024;
 
 async function bytes(blob, start, end) {
   return new Uint8Array(await blob.slice(start, end).arrayBuffer());
@@ -196,11 +202,28 @@ export async function fixAvcLevel(blob) {
       to = level;
     }
     if (!to) return null;
-    const fixed = new Blob([blob.slice(0, moov.start), b, blob.slice(moov.end)], { type: blob.type || 'video/mp4' });
+    const type = blob.type || 'video/mp4';
+    // A whole copy in memory, not slices of the old file: an iPhone told to store slices of a file
+    // it already holds in IndexedDB kept the old bytes (seen on iOS 18.7 / Safari 27.2). Only huge
+    // files, which aren't the Android app's clips, fall back to slices.
+    let fixed;
+    if (blob.size <= MAX_COPY) {
+      const all = new Uint8Array(await blob.arrayBuffer());
+      all.set(b, moov.start);
+      fixed = new Blob([all], { type });
+    } else {
+      fixed = new Blob([blob.slice(0, moov.start), b, blob.slice(moov.end)], { type });
+    }
     return { blob: fixed, from, to };
   } catch {
     return null;
   }
+}
+
+/** True when a video is H.264 labelled above what iPhones accept. Never throws. */
+export async function needsLevelFix(blob) {
+  const info = await avcInfo(blob);
+  return !!info && info.level > MAX_PLAYABLE_LEVEL;
 }
 
 /** `fixAvcLevel`, or the blob as it was. */

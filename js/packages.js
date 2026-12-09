@@ -10,11 +10,11 @@ import { t } from './i18n.js';
 import { lib, uuid, commit, validGroupId, childGroups, childTechniques, subtreeGroupIds, mediaOf, guessMime } from './library.js';
 import { cleanMarkers } from './markers.js';
 import { openZip, entryBlob, buildZip, textBlob, ZipError, ZipTooBigError } from './zip.js';
-import { playableVideo } from './avcfix.js';
+import { playableVideo, LEVEL_OK } from './avcfix.js';
 
 export const PACKAGE_FORMAT_VERSION = 1;
 export const APP_NAME = 'JutsuNexus';
-export const APP_VERSION = '1.6.3-web';
+export const APP_VERSION = '1.6.4-web';
 
 async function readJson(source, entries, name) {
   const entry = entries.get(name);
@@ -198,7 +198,7 @@ export async function importPackage(pkg, destinationGroupId, onProgress, options
         sizeBytes: entries.get(m.zipEntry)?.size ?? m.sizeBytes ?? 0,
         durationMs: m.durationMs ?? null, width: m.width ?? null, height: m.height ?? null,
         sortOrder: m.sortOrder ?? 0, createdAt: now, blobKey, thumbKey, ...(thumbOk ? { thumbOk } : {}), srcKey,
-        ...(m.type === 'VIDEO' ? { levelOk: true } : {}),
+        ...(m.type === 'VIDEO' ? { levelOk: LEVEL_OK } : {}),
         markers: m.type === 'VIDEO' ? cleanMarkers(m.markers) : [],
       });
       tick();

@@ -81,12 +81,16 @@ async function boot() {
   if (videosToCheck().length) {
     const note = h('p', { class: 'loading' });
     fill($main(), note);
-    const fixed = await fixStoredVideoLevels((done, total) => { note.textContent = t('boot.checkingVideos', { done, total }); })
-      .catch(() => []);
-    if (fixed.length) {
-      forget(fixed.map((m) => m.blobKey));
+    const { fixed, failed } = await fixStoredVideoLevels((done, total) => { note.textContent = t('boot.checkingVideos', { done, total }); })
+      .catch(() => ({ fixed: [], failed: [] }));
+    const all = [...fixed, ...failed];
+    if (all.length) {
+      forget(all.map((m) => m.oldBlobKey));
       try {
-        localStorage.setItem('jn.levelFix', JSON.stringify({ at: new Date().toISOString(), count: fixed.length, from: fixed[0].from, to: fixed[0].to }));
+        localStorage.setItem('jn.levelFix', JSON.stringify({
+          at: new Date().toISOString(), count: all.length, from: all[0].from, to: all[0].to,
+          stored: fixed.length, stillWrong: failed.length, storedLevel: all[0].stored,
+        }));
       } catch { /* private mode */ }
     }
   }
