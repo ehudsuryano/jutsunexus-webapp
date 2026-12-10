@@ -5,7 +5,7 @@
 
 const KEYS = { viewMode: 'jn.viewMode', sortOption: 'jn.sortOption', photoQuality: 'jn.photoQuality' };
 export const VIEW_MODES = ['CARDS', 'LIST', 'COMPACT'];
-export const SORT_OPTIONS = ['NAME', 'MODIFIED', 'CREATED'];
+export const SORT_OPTIONS = ['NAME', 'MODIFIED', 'CREATED', 'PRACTICED'];
 export const PHOTO_QUALITIES = ['ORIGINAL', 'HIGH', 'BALANCED'];
 const DEFAULTS = { viewMode: 'LIST', sortOption: 'NAME', photoQuality: 'BALANCED' };
 const ALLOWED = { viewMode: VIEW_MODES, sortOption: SORT_OPTIONS, photoQuality: PHOTO_QUALITIES };

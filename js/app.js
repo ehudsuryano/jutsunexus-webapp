@@ -5,6 +5,7 @@
  *   #/  #/g/<id>  #/t/<id>  #/t/<id>/edit  #/g/<id>/edit  #/new/t/<group|root>  #/new/g/<group|root>
  *   #/import  #/import/<group|root>  #/link/<t1.token>  #/search  #/more
  *   #/graph/<group|all>[/<technique to show>]  #/map/<technique>  #/qr/<technique>  #/youtube/<technique>  #/profile
+ *   #/practice  #/ai[/<group>]  #/ai-review
  * A technique link's own fragment (#t1.…) and ?open=<package link> are accepted on arrival too.
  */
 import { load, videosToCheck, fixStoredVideoLevels } from './library.js';
@@ -22,6 +23,9 @@ import { renderMore, renderProfile } from './views/more.js';
 import { renderQr, renderYouTube } from './views/sharescreens.js';
 import { renderDrive } from './views/drivescreen.js';
 import { renderMap } from './views/map.js';
+import { renderPractice } from './views/practice.js';
+import { renderAskAi, renderAiReview, setPendingAnswer } from './views/askai.js';
+import { parseAiReply } from './ai/reply.js';
 import { renderGraph, leaveGraph, libraryLayout, lastGraphScope } from './graph/view.js';
 
 function route() {
@@ -54,6 +58,9 @@ function route() {
     if (a === 'search') return renderSearch();
     if (a === 'more') return renderMore();
     if (a === 'profile') return renderProfile();
+    if (a === 'practice') return renderPractice();
+    if (a === 'ai') return renderAskAi(b || null);
+    if (a === 'ai-review') return renderAiReview();
     if (a === 'qr' && b) return renderQr(b);
     if (a === 'drive' && b) return renderDrive(b, c || null);
     if (a === 'youtube' && b) return renderYouTube(b);
@@ -101,6 +108,15 @@ async function boot() {
   if (open) {
     setPendingLink(open);
     history.replaceState(null, '', `${location.pathname}#/import`);
+  }
+
+  // An AI's answer shared to the installed web app (Android: manifest share_target).
+  const shared = ['title', 'text', 'url'].map((k) => params.get(k)).filter(Boolean).join('\n');
+  if (!open && shared) {
+    const found = parseAiReply(shared);
+    if (found) setPendingAnswer(shared);
+    history.replaceState(null, '', `${location.pathname}${found ? '#/ai-review' : '#/'}`);
+    if (!found) setTimeout(() => toast(t('ai.nothingFound'), 4500), 300);
   }
 
   window.addEventListener('hashchange', route);

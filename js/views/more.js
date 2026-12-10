@@ -1,6 +1,6 @@
 import { h, icon, iconButton, confirmDialog, toast, fill } from '../dom.js';
 import { t, tn, getLanguage, setLanguage, LANGUAGES } from '../i18n.js';
-import { totals, load } from '../library.js';
+import { totals, load, lib } from '../library.js';
 import { loadSubscriptions } from '../subscriptions.js';
 import { clearEverything, getMeta, setMeta } from '../db.js';
 import { getPref, setPref, PHOTO_QUALITIES } from '../prefs.js';
@@ -62,9 +62,12 @@ export function renderMore() {
   fill($main(),
     problemSlot,
     profileSlot,
+    h('a', { class: 'card profile-card ai-card', href: '#/ai' },
+      h('span', { class: 'avatar' }, icon('sparkle', 28)),
+      h('span', { class: 'item-body' }, h('b', {}, t('ai.title')), h('small', { class: 'muted' }, t('ai.moreHint')))),
     h('div', { class: 'card' },
       h('h2', {}, t('more.libraryTitle')),
-      h('p', {}, [tn('count.techniques', s.techniques), tn('count.groups', s.groups), tn('count.mediaFiles', s.media)].join(' • ')),
+      h('p', {}, [tn('count.techniques', s.techniques), tn('count.groups', s.groups), tn('count.mediaFiles', s.media), lib.practice.size ? tn('practice.practiceEntries', lib.practice.size) : null].filter(Boolean).join(' • ')),
       h('p', { class: 'small muted' }, t('more.mediaSize', { size: formatBytes(s.bytes) })),
       storageText, persistLine, persistBtn),
     h('div', { class: 'card' },

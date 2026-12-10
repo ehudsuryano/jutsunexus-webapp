@@ -152,7 +152,7 @@ main {
   bottom: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 0 var(--sar) var(--sab) var(--sal);
   background: var(--surface-low);
   border-top: 1px solid var(--outline-variant);

@@ -9,6 +9,9 @@
  * media     { id, techniqueId, type, fileName, mimeType, sizeBytes, durationMs, width, height,
  *             sortOrder, createdAt, blobKey, thumbKey }
  *
+ * practice  { id, techniqueId, techniqueName, practicedAt, reps, rating, note, sets[], sessionId, createdAt }
+ *             (practice.js; techniqueId is null once the technique is deleted, the name stays)
+ *
  * `coverKey`, `blobKey` and `thumbKey` are keys in the `blobs` store.
  */
 import * as db from './db.js';
@@ -21,6 +24,7 @@ export const lib = {
   groups: new Map(),
   techniques: new Map(),
   media: new Map(),
+  practice: new Map(),
 };
 
 const listeners = new Set();
@@ -37,33 +41,46 @@ export function uuid() {
 }
 
 export async function load() {
-  const [groups, techniques, media] = await Promise.all([
-    db.getAll('groups'), db.getAll('techniques'), db.getAll('media'),
+  const [groups, techniques, media, practice] = await Promise.all([
+    db.getAll('groups'), db.getAll('techniques'), db.getAll('media'), db.getAll('practice'),
   ]);
   lib.groups = new Map(groups.map((g) => [g.id, g]));
   lib.techniques = new Map(techniques.map((t) => [t.id, t]));
   lib.media = new Map(media.map((m) => [m.id, m]));
+  lib.practice = new Map(practice.map((p) => [p.id, p]));
 }
 
 /** Writes rows (and optional deletes) in one transaction, then updates memory. */
-export async function commit({ groups = [], techniques = [], media = [], delGroups = [], delTechniques = [], delMedia = [], blobs = [], delBlobs = [] }) {
+export async function commit({ groups = [], techniques = [], media = [], practice = [], delGroups = [], delTechniques = [], delMedia = [], delPractice = [], blobs = [], delBlobs = [] }) {
+  // A deleted technique's practice entries stay, keeping its name (as in the app).
+  if (delTechniques.length) {
+    const gone = new Set(delTechniques);
+    const kept = new Set(practice.map((p) => p.id));
+    for (const p of lib.practice.values()) {
+      if (p.techniqueId != null && gone.has(p.techniqueId) && !kept.has(p.id)) practice = [...practice, { ...p, techniqueId: null }];
+    }
+  }
   const ops = [
     ...groups.map((g) => ({ store: 'groups', put: g })),
     ...techniques.map((t) => ({ store: 'techniques', put: t })),
     ...media.map((m) => ({ store: 'media', put: m })),
+    ...practice.map((p) => ({ store: 'practice', put: p })),
     ...blobs.map(([key, blob]) => ({ store: 'blobs', put: blob, key })),
     ...delGroups.map((id) => ({ store: 'groups', del: id })),
     ...delTechniques.map((id) => ({ store: 'techniques', del: id })),
     ...delMedia.map((id) => ({ store: 'media', del: id })),
+    ...delPractice.map((id) => ({ store: 'practice', del: id })),
     ...delBlobs.filter(Boolean).map((key) => ({ store: 'blobs', del: key })),
   ];
   await db.write(ops);
   for (const g of groups) lib.groups.set(g.id, g);
   for (const t of techniques) lib.techniques.set(t.id, t);
   for (const m of media) lib.media.set(m.id, m);
+  for (const p of practice) lib.practice.set(p.id, p);
   for (const id of delGroups) lib.groups.delete(id);
   for (const id of delTechniques) lib.techniques.delete(id);
   for (const id of delMedia) lib.media.delete(id);
+  for (const id of delPractice) lib.practice.delete(id);
   changed();
 }
 

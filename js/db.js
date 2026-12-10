@@ -4,13 +4,14 @@
  *  groups, techniques, media  — the library rows (small; loaded whole into memory by library.js)
  *  blobs                       — the bytes: media files, covers, video thumbnails, keyed by string
  *  meta                        — settings
+ *  practice                    — the practice log (1.7.0), one row per time a technique was practiced
  *
  * Blobs sit in their own store so reading the library never touches the (possibly huge) files.
  */
 
 const DB_NAME = 'jutsunexus';
-const DB_VERSION = 1;
-export const STORES = ['groups', 'techniques', 'media', 'blobs', 'meta'];
+const DB_VERSION = 2;
+export const STORES = ['groups', 'techniques', 'media', 'blobs', 'meta', 'practice'];
 
 let dbPromise = null;
 
@@ -25,6 +26,7 @@ export function openDb() {
         if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+        if (!db.objectStoreNames.contains('practice')) db.createObjectStore('practice', { keyPath: 'id' });
       };
       req.onsuccess = () => {
         const db = req.result;

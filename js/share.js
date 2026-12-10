@@ -22,11 +22,12 @@ export async function shareExport(target, includeMedia) {
 
   let result;
   try {
+    // A whole-library package from here is a backup: it carries the practice log too.
     result = await exportPackage(target, includeMedia, (doneBytes, total) => {
       bar.max = Math.max(1, total);
       bar.value = doneBytes;
       status.textContent = t('share.progress', { done: formatBytes(doneBytes), total: formatBytes(total) });
-    });
+    }, { includePractice: target.kind === 'library' });
   } catch (e) {
     close();
     if (!cancelled) infoError((e && e.message) || String(e));

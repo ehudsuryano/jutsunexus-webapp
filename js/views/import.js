@@ -147,6 +147,7 @@ function preview(pkg, destination, status) {
       });
       let msg = t('import.done', { techniques: result.techniques, media: result.media });
       if (result.skipped) msg += ` ${tn('import.skipped', result.skipped)}`;
+      if (result.practice) msg += ` ${tn('import.practiceRestored', result.practice)}`;
       toast(msg, 4000);
       nav(routes.group(validGroupId(where)), { replace: true });
     } catch (e) {

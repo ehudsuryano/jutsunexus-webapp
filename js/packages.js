@@ -11,10 +11,11 @@ import { lib, uuid, commit, validGroupId, childGroups, childTechniques, subtreeG
 import { cleanMarkers } from './markers.js';
 import { openZip, entryBlob, buildZip, textBlob, ZipError, ZipTooBigError } from './zip.js';
 import { playableVideo, LEVEL_OK } from './avcfix.js';
+import { practiceDtos, rowsFromDtos } from './practice.js';
 
 export const PACKAGE_FORMAT_VERSION = 1;
 export const APP_NAME = 'JutsuNexus';
-export const APP_VERSION = '1.6.4-web';
+export const APP_VERSION = '1.7.0-web';
 
 async function readJson(source, entries, name) {
   const entry = entries.get(name);
@@ -45,13 +46,14 @@ export async function readPackage(source) {
   const groups = content.groups || [];
   const techniques = content.techniques || [];
   const media = content.media || [];
+  const practice = Array.isArray(content.practice) ? content.practice : [];
   const ids = new Set(groups.map((g) => g.id));
   const rootGroups = groups.filter((g) => g.parentId == null || !ids.has(g.parentId));
   const rootTechniques = techniques.filter((x) => x.groupId == null || !ids.has(x.groupId));
   const rootName = rootGroups.length === 1 && rootTechniques.length === 0 ? rootGroups[0].name
     : rootGroups.length === 0 && rootTechniques.length === 1 ? rootTechniques[0].name : null;
   const mediaBytes = media.reduce((n, m) => n + (entries.get(m.zipEntry)?.size || m.sizeBytes || 0), 0);
-  return { source, entries, manifest, groups, techniques, media, rootName, mediaBytes };
+  return { source, entries, manifest, groups, techniques, media, practice, rootName, mediaBytes };
 }
 
 function videosFirst(list) {
@@ -78,9 +80,12 @@ function videosFirst(list) {
  *                        are copied locally and the entry is never read from the package, so
  *                        only new or changed media are downloaded.
  * Every imported media row records `srcKey` (sender's media id | CRC-32 | size) for that.
+ *  practiceLog (true)  — restore a backup's practice log (1.7.0). A syllabus turns it off: the log
+ *                        is the user's own and never comes from a subscription.
+ * Every imported technique records `originId` (the sender's id), as in the app.
  */
 export async function importPackage(pkg, destinationGroupId, onProgress, options = {}) {
-  const { dedupeNames = true, mergeSingleRootGroup = false, reuse = null } = options;
+  const { dedupeNames = true, mergeSingleRootGroup = false, reuse = null, practiceLog = true } = options;
   const { source, entries, manifest, groups, techniques, media } = pkg;
   const destination = validGroupId(destinationGroupId);
   const now = Date.now();
@@ -151,7 +156,7 @@ export async function importPackage(pkg, destinationGroupId, onProgress, options
       if (coverKey) tick();
       const remap = (list) => (list || []).map((o) => techniqueIdMap.get(o)).filter(Boolean);
       techniqueRows.push({
-        id, groupId: gid ?? destination, name: gid == null ? uniqueName(x.name) : x.name,
+        id, originId: x.id, groupId: gid ?? destination, name: gid == null ? uniqueName(x.name) : x.name,
         description: x.description || '', steps: x.steps || [], difficulty: x.difficulty || 'UNSPECIFIED',
         position: x.position || '', classification: x.classification || 'UNSPECIFIED', tags: x.tags || [],
         notes: x.notes || '', links: x.links || [], relatedIds: remap(x.relatedIds), leadsToIds: remap(x.leadsToIds),
@@ -224,8 +229,9 @@ export async function importPackage(pkg, destinationGroupId, onProgress, options
       mergedRoot = { dto: mergedRootDto, coverKey: hasCover ? coverKey : null };
     }
 
-    await commit({ groups: groupRows, techniques: techniqueRows, media: mediaRows });
-    return { groups: groupRows.length, techniques: techniqueRows.length, media: mediaRows.length, skipped, renamed, mergedRoot, reused, reusedBytes };
+    const practiceRows = practiceLog ? rowsFromDtos(pkg.practice, techniqueIdMap, new Map(techniqueRows.map((x) => [x.id, x.name]))) : [];
+    await commit({ groups: groupRows, techniques: techniqueRows, media: mediaRows, practice: practiceRows });
+    return { groups: groupRows.length, techniques: techniqueRows.length, media: mediaRows.length, practice: practiceRows.length, skipped, renamed, mergedRoot, reused, reusedBytes };
   } catch (e) {
     await db.deleteBlobs(storedKeys).catch(() => {});
     if (db.isQuotaError(e)) throw new Error(t('import.noSpace'));
@@ -245,9 +251,11 @@ function extFromMime(mime) {
 
 /**
  * target: { kind: 'library' } | { kind: 'group', id } | { kind: 'technique', id }
+ * includePractice: put the practice log in (a full-library backup the user keeps; never a package
+ * sent to someone else).
  * Resolves { blob, fileName, counts }.
  */
-export async function exportPackage(target, includeMedia, onProgress) {
+export async function exportPackage(target, includeMedia, onProgress, { includePractice = false } = {}) {
   let groups;
   let techniques;
   let exportType;
@@ -339,7 +347,9 @@ export async function exportPackage(target, includeMedia, onProgress) {
     groupCount: groupDtos.length, techniqueCount: techniqueDtos.length, mediaCount: mediaOut.length,
     mediaOrder: 'manual',
   };
-  const content = { groups: groupDtos, techniques: techniqueDtos, media: mediaOut };
+  const practice = includePractice && target.kind === 'library' ? practiceDtos() : [];
+  if (practice.length) manifest.practiceCount = practice.length;
+  const content = { groups: groupDtos, techniques: techniqueDtos, media: mediaOut, ...(practice.length ? { practice } : {}) };
 
   let blob;
   try {

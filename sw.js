@@ -5,7 +5,7 @@
  * Bump VERSION with every release: the new worker caches the new files, and the page offers an
  * "Update" button that swaps it in.
  */
-const VERSION = 'jn-web-1.6.4';
+const VERSION = 'jn-web-1.7.0';
 const FILES = [
   './',
   'index.html',
@@ -53,6 +53,13 @@ const FILES = [
   'js/views/library.js',
   'js/views/more.js',
   'js/views/technique.js',
+  'js/practice.js',
+  'js/views/practice.js',
+  'js/views/askai.js',
+  'js/ai/reply.js',
+  'js/ai/world.js',
+  'js/ai/brief.js',
+  'js/ai/plan.js',
 ];
 
 self.addEventListener('install', (event) => {

@@ -13,8 +13,9 @@
 import { t } from './i18n.js';
 import { getMeta, setMeta } from './db.js';
 import {
-  lib, uuid, newGroup, commit, deleteGroup, deleteTechnique, childGroups, childTechniques, subtreeGroupIds, validGroupId,
+  lib, uuid, newGroup, commit, deleteGroup, deleteTechnique, childGroups, childTechniques, subtreeGroupIds, validGroupId, techniquesUnder,
 } from './library.js';
+import { carryOver } from './practice.js';
 import { readPackage, importPackage } from './packages.js';
 import { urlSource } from './zip.js';
 import { driveFileIdFrom, driveSource } from './drive.js';
@@ -155,7 +156,7 @@ export async function subscribe(pkg, link, name, onProgress) {
   const group = { ...newGroup(null), name: freeName(null, chosen || t('subs.defaultName')) };
   await commit({ groups: [group] });
   try {
-    const result = await importPackage(pkg, group.id, onProgress, { mergeSingleRootGroup: true });
+    const result = await importPackage(pkg, group.id, onProgress, { mergeSingleRootGroup: true, practiceLog: false });
     await adoptRoot(group.id, result.mergedRoot);
     const now = Date.now();
     subs.push({
@@ -188,9 +189,15 @@ export async function checkForUpdate(sub, onProgress) {
   const root = sub.rootGroupId;
   const oldGroups = childGroups(root).map((g) => g.id);
   const oldTechniques = childTechniques(root).map((x) => x.id);
+  // Every technique of the old copy, so its practice log can follow the new one.
+  const oldInSubtree = techniquesUnder(root);
   // No renaming: the old copies are about to go, and "(2)" suffixes would outlive them.
   // Unchanged media are copied from the syllabus already here; only new or changed ones download.
-  const result = await importPackage(pkg, root, onProgress, { mergeSingleRootGroup: true, dedupeNames: false, reuse: reuseIndex(root) });
+  const result = await importPackage(pkg, root, onProgress, { mergeSingleRootGroup: true, dedupeNames: false, reuse: reuseIndex(root), practiceLog: false });
+  // Before the old copies go: an entry left on one would lose its technique.
+  const oldIds = new Set(oldInSubtree.map((x) => x.id));
+  const moved = carryOver(oldInSubtree, techniquesUnder(root).filter((x) => !oldIds.has(x.id)));
+  if (moved.length) await commit({ practice: moved });
   for (const id of oldGroups) await deleteGroup(id);
   for (const id of oldTechniques) await deleteTechnique(id);
   const group = lib.groups.get(root);

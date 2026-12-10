@@ -9,6 +9,7 @@ import { followTyping } from './editors.js';
 import { layoutSwitch, setLibraryLayout } from '../graph/view.js';
 import { lockOfGroup, unsubscribe } from '../subscriptions.js';
 import { syllabusBanner } from '../ui.js';
+import { practiceOf } from '../practice.js';
 
 /** Every video under a group (null = whole library), in browsing order, for "Play all". */
 export function videosUnder(groupId) {
@@ -28,6 +29,7 @@ export function addMenu(groupId) {
     { label: t('library.newTechnique'), icon: 'technique', onSelect: () => nav(`/new/t/${here}`) },
     { label: t('library.newGroup'), icon: 'folder', onSelect: () => nav(`/new/g/${here}`) },
     { label: t('library.importHere'), icon: 'download', onSelect: () => nav(`/import/${here}`) },
+    { label: t('ai.title'), icon: 'sparkle', onSelect: () => nav(groupId ? `/ai/${groupId}` : '/ai') },
   ]);
 }
 
@@ -143,6 +145,8 @@ export function renderGroup(groupId) {
 function sortItems(items, option) {
   if (option === 'MODIFIED') return [...items].sort((a, b) => (b.modifiedAt || 0) - (a.modifiedAt || 0));
   if (option === 'CREATED') return [...items].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  // Practiced longest ago (or never) first; groups keep their names' order.
+  if (option === 'PRACTICED') return items.some((x) => 'groupId' in x) ? [...items].sort((a, b) => practiceOf(a.id).last - practiceOf(b.id).last) : items;
   return items; // already by name
 }
 

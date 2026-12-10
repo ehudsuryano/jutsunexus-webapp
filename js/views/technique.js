@@ -12,6 +12,7 @@ import { shareExport } from '../share.js';
 import { pickMedia, storePicked, ADD_KINDS } from '../addmedia.js';
 import { lockOfTechnique } from '../subscriptions.js';
 import { syllabusBanner } from '../ui.js';
+import { practiceSection } from './practice.js';
 
 /** Arrange mode is per technique and survives the re-render after each change. */
 let arranging = null;
@@ -68,6 +69,9 @@ export function renderTechnique(id) {
     : null;
   parts.push(h('section', { class: 'section' }, head, locked ? null : addRow, ytBtn, grid,
     locked && !media.length ? h('p', { class: 'small muted' }, t('subs.noMedia')) : null));
+
+  // Open to syllabus techniques too: the log is the user's own (practice.js carries it over updates).
+  parts.push(practiceSection(x, rerender));
 
   parts.push(...techniqueSections(x));
 
