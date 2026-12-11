@@ -10,7 +10,8 @@
  * RawAction: { do: string, ...fields as the AI wrote them }
  */
 
-const MARKER = /"jutsunexus"\s*:/g;
+// Any capitalisation, straight or curly quotes: keyboards and chat apps change both.
+const MARKER = /["“”]jutsunexus["“”]\s*:/gi;
 
 /** Index of the `}` closing the object that opens at `start`, or -1. Skips braces in strings. */
 function closingBrace(text, start) {

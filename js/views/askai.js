@@ -33,14 +33,26 @@ const AI_SITES = [
 
 const ANSWER_KEY = 'jn.aiAnswer';
 const BACK_KEY = 'jn.aiBack';
+const HOME_KEY = 'jn.aiHome';
 
 let draftRequest = '';
 
-/** The answer waiting for review (kept for this tab, so a reload keeps it). */
-export function setPendingAnswer(text) {
-  try { sessionStorage.setItem(ANSWER_KEY, text); } catch { pendingAnswer = text; }
+/**
+ * The answer waiting for review (kept for this tab, so a reload keeps it). `home` is the group Ask
+ * AI was opened from: new things the AI gave no place go there (null = the top level).
+ */
+export function setPendingAnswer(text, home = null) {
+  pendingHome = home;
+  try {
+    sessionStorage.setItem(ANSWER_KEY, text);
+    sessionStorage.setItem(HOME_KEY, home ?? '');
+  } catch { pendingAnswer = text; }
 }
 let pendingAnswer = '';
+let pendingHome = null;
+function pendingHomeId() {
+  try { return sessionStorage.getItem(HOME_KEY) || null; } catch { return pendingHome; }
+}
 function pendingAnswerText() {
   try { return sessionStorage.getItem(ANSWER_KEY) || pendingAnswer; } catch { return pendingAnswer; }
 }
@@ -63,22 +75,32 @@ async function copyText(text) {
   }
 }
 
+/** Dictation language, chosen by the EN/עב switch beside the mic; starts on the app language. */
+const VOICE_LANG_KEY = 'jn.aiVoiceLanguage';
+function savedVoiceLang() {
+  try {
+    const v = localStorage.getItem(VOICE_LANG_KEY);
+    if (v === 'en' || v === 'he') return v;
+  } catch { /* private mode */ }
+  return lang === 'he' ? 'he' : 'en';
+}
+
 /** Speech to text where the browser has it (Chrome, Safari 14.5+); null elsewhere. */
-function recognizer() {
+function recognizer(voiceLang) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return null;
   const r = new SR();
-  r.lang = lang === 'he' ? 'he-IL' : (navigator.language || 'en-US');
+  r.lang = voiceLang === 'he' ? 'he-IL' : 'en-US';
   r.interimResults = true;
   r.continuous = false;
   return r;
 }
 
 /** Opens the review when `text` holds an action block; says so when it doesn't. */
-function review(text) {
+function review(text, home = null) {
   const actions = parseAiReply(text || '');
   if (!actions) { toast(t('ai.nothingFound'), 4500); return false; }
-  setPendingAnswer(text);
+  setPendingAnswer(text, home);
   nav('/ai-review');
   return true;
 }
@@ -102,9 +124,27 @@ export function renderAskAi(groupArg) {
   let listening = null;
   const micBtn = h('button', { class: 'btn tonal', type: 'button' }, icon('mic', 20), h('span', {}, t('ai.speak')));
   const stopListening = () => { if (listening) { listening.stop(); } };
+  let voiceLang = savedVoiceLang();
+  const enMark = h('span', {}, 'EN');
+  const heMark = h('span', {}, 'עב');
+  const langBtn = h('button', { class: 'voice-lang', type: 'button', dir: 'ltr' }, enMark, h('span', { class: 'sep' }, '/'), heMark);
+  const showVoiceLang = () => {
+    enMark.classList.toggle('on', voiceLang === 'en');
+    heMark.classList.toggle('on', voiceLang === 'he');
+    const label = t('ai.voiceLanguage', { language: t(voiceLang === 'he' ? 'ai.voiceHebrew' : 'ai.voiceEnglish') });
+    langBtn.title = label;
+    langBtn.setAttribute('aria-label', label);
+  };
+  showVoiceLang();
+  langBtn.addEventListener('click', () => {
+    voiceLang = voiceLang === 'he' ? 'en' : 'he';
+    try { localStorage.setItem(VOICE_LANG_KEY, voiceLang); } catch { /* private mode */ }
+    showVoiceLang();
+    stopListening();
+  });
   micBtn.addEventListener('click', () => {
     if (listening) { stopListening(); return; }
-    const r = recognizer();
+    const r = recognizer(voiceLang);
     if (!r) { toast(t('ai.voiceUnavailable'), 5000); request.focus(); return; }
     const before = request.value.trim();
     listening = r;
@@ -185,12 +225,12 @@ export function renderAskAi(groupArg) {
       return;
     }
     if (!text.trim()) { toast(t('ai.clipboardEmpty')); return; }
-    review(text);
+    review(text, groupId);
   });
-  const reviewBtn = h('button', { class: 'btn tonal', type: 'button', onclick: () => review(answerBox.value) }, t('ai.review'));
+  const reviewBtn = h('button', { class: 'btn tonal', type: 'button', onclick: () => review(answerBox.value, groupId) }, t('ai.review'));
   answerBox.addEventListener('input', () => {
     // A paste into the box with a whole answer goes straight to the review.
-    if (parseAiReply(answerBox.value)) review(answerBox.value);
+    if (parseAiReply(answerBox.value)) review(answerBox.value, groupId);
   });
 
   const group = groupId ? lib.groups.get(groupId) : null;
@@ -209,7 +249,7 @@ export function renderAskAi(groupArg) {
     h('section', { class: 'section' },
       h('h2', {}, t('ai.step1')),
       request,
-      h('div', { class: 'row', style: { marginTop: '8px' } }, micBtn, h('span', { class: 'small muted' }, t('ai.voiceHint'))),
+      h('div', { class: 'row', style: { marginTop: '8px' } }, micBtn, langBtn, h('span', { class: 'small muted' }, t('ai.voiceHint'))),
       group ? h('p', { class: 'small muted', dir: 'auto' }, t('ai.goesInto', { group: groupPathOf({ groupById: (id) => lib.groups.get(id) }, group.id) })) : null),
     h('section', { class: 'section' },
       h('h2', {}, t('ai.sendTo')),
@@ -250,7 +290,7 @@ export async function renderAiReview() {
   }
   fill($main(), h('p', { class: 'loading' }, t('common.loading')));
   const world = await loadWorld();
-  const steps = planActions(actions, world);
+  const steps = planActions(actions, world, pendingHomeId());
   // Deletions start unticked: the user opts in to each one.
   const selected = steps.map((s) => s.error == null && !s.danger);
   let results = null;

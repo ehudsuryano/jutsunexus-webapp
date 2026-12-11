@@ -12,11 +12,11 @@ import { dayKey } from '../practice.js';
 import { groupPathOf, techniquePathOf } from './world.js';
 
 const ACTIONS = `Actions (fields with ? are optional; leave out anything that isn't changing):
-- create_group: name, parent?, description?, tags?, notes?
+- create_group: name, parent? (the group it goes inside; leave it out to put it where I'm looking, null for the top level of the library), description?, tags?, notes?
 - edit_group: group, then any of: name, description, tags (replaces all), add_tags, remove_tags, notes (replaces), add_note (appends)
 - move_group: group, to (a group, or null for the top level)
 - delete_group: group (deletes everything inside it too)
-- create_technique: name, group?, description, steps (a list, no numbers), difficulty (BEGINNER, INTERMEDIATE, ADVANCED or EXPERT), type (OFFENSE, DEFENSE, COUNTER or TRANSITION), position, tags, notes, links? ([{"title": "...", "url": "..."}]), favorite? (true/false)
+- create_technique: name, group? (the group it goes inside; leave it out to put it where I'm looking, null for the top level of the library), description, steps (a list, no numbers), difficulty (BEGINNER, INTERMEDIATE, ADVANCED or EXPERT), type (OFFENSE, DEFENSE, COUNTER or TRANSITION), position, tags, notes, links? ([{"title": "...", "url": "..."}]), favorite? (true/false)
 - edit_technique: technique, then any of: name, description, steps (replaces all), add_steps (appends), difficulty, type, position, tags (replaces all), add_tags, remove_tags, notes (replaces), add_note (appends), add_links, remove_links (titles or urls)
 - move_technique: technique, to (a group, or null for the top level)
 - delete_technique: technique
@@ -43,6 +43,8 @@ export function buildInstructions() {
 ${ACTIONS}
 
 Rules:
+- Put new groups and techniques exactly where I ask. If I don't say where, put them where I'm looking (it's said right before my request). Never pick a different group yourself because it seems to fit.
+- Name new things what I asked for (in ${language}). Don't rename them or choose a different name.
 - Use the exact names from my library summary. When a name appears more than once, use its path, e.g. "BJJ › Guard › Scissor Sweep". You can refer to things created earlier in the same block.
 - One block can hold many actions; they run in order.
 - Only include changes I asked for or agreed to. Ask me before deleting anything.
@@ -157,7 +159,9 @@ export function buildLibrarySummary(world) {
 export function buildRequestMessage(world, request, currentGroupId) {
   const parts = [buildInstructions(), buildLibrarySummary(world), `Today is ${dayKey(Date.now())}.`];
   if (currentGroupId != null && world.groupById(currentGroupId)) {
-    parts.push(`I'm looking at the group "${groupPathOf(world, currentGroupId)}"; new things go there unless I say otherwise.`);
+    parts.push(`I'm looking at the group "${groupPathOf(world, currentGroupId)}"; new things go there unless I say otherwise (leave out "parent" / "group" for here; use null for the top level).`);
+  } else {
+    parts.push(`I'm at the top level of my library, not inside any group: new groups and techniques go at the top level (leave out "parent" / "group") unless I say otherwise.`);
   }
   parts.push(`My request: ${String(request || '').trim()}`);
   return parts.join('\n\n');

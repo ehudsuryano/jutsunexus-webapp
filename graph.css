@@ -32,6 +32,10 @@ body.graph-mode main { max-width: none; padding: 0; }
 }
 [dir="rtl"] .scope-select { padding: 0 14px 0 34px; background-position: 13px 50%, 18px 50%; }
 .btn.tonal.on { background: var(--primary); color: var(--on-primary); }
+.voice-lang { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 14px; border: 1px solid var(--outline); background: none; color: var(--on-bg); font: inherit; font-size: 13px; cursor: pointer; }
+.voice-lang span { opacity: .55; }
+.voice-lang span.on { opacity: 1; color: var(--primary); font-weight: 700; }
+.voice-lang .sep { opacity: .4; }
 .g-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .g-viewport {
   position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; direction: ltr;

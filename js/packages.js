@@ -15,7 +15,7 @@ import { practiceDtos, rowsFromDtos } from './practice.js';
 
 export const PACKAGE_FORMAT_VERSION = 1;
 export const APP_NAME = 'JutsuNexus';
-export const APP_VERSION = '1.7.0-web';
+export const APP_VERSION = '1.7.1-web';
 
 async function readJson(source, entries, name) {
   const entry = entries.get(name);

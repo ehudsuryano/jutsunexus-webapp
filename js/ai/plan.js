@@ -112,7 +112,7 @@ function groupNames(world, id) {
   return path ? path.split(' › ') : [];
 }
 
-const TOP_LEVEL = /^(?:|top|top level|root|library|none|null|ספרייה|הספרייה)$/i;
+const TOP_LEVEL = /^(?:|top|top level|root|library|none|null|ספרייה|הספרייה|רמה עליונה|הרמה העליונה|שורש)$/i;
 
 /** { item } or { error } */
 function findGroup(world, ref) {
@@ -361,7 +361,7 @@ function planOne(a, ctx) {
       const name = str(a.name);
       if (!name) return failed(t('ai.stCreateGroup', { name: '?' }), t('ai.errMissing', { field: 'name' }));
       const title = t('ai.stCreateGroup', { name });
-      const parent = findDestination(w, a.parent ?? a.group ?? a.to);
+      const parent = placeOf(ctx, a, ['parent', 'group', 'to']);
       if ('error' in parent) return failed(title, parent.error);
       const parentId = parent.item?.id ?? null;
       if (w.isLockedGroup(parentId)) return failed(title, t('ai.errLockedTarget', { name: parent.item.name }));
@@ -449,7 +449,7 @@ function planOne(a, ctx) {
       const name = str(a.name);
       if (!name) return failed(t('ai.stCreateTechnique', { name: '?' }), t('ai.errMissing', { field: 'name' }));
       const title = t('ai.stCreateTechnique', { name });
-      const dest = findDestination(w, a.group ?? a.to ?? a.parent);
+      const dest = placeOf(ctx, a, ['group', 'to', 'parent']);
       if ('error' in dest) return failed(title, dest.error);
       const groupId = dest.item?.id ?? null;
       if (w.isLockedGroup(groupId)) return failed(title, t('ai.errLockedTarget', { name: dest.item.name }));
@@ -763,8 +763,18 @@ function planOne(a, ctx) {
 }
 
 /** One Step per action, in order. `base` is not changed. */
-export function planActions(actions, base) {
-  const ctx = { world: cloneWorld(base), createdBy: new Map(), index: 0, next: 1 };
+/**
+ * Where a new group or technique goes: the first of `keys` the AI wrote (a group, or null / "top
+ * level" for the top level), else the group Ask AI was opened from (`ctx.home`, null = top level).
+ */
+function placeOf(ctx, a, keys) {
+  for (const k of keys) if (a[k] !== undefined) return findDestination(ctx.world, a[k]);
+  const home = ctx.home == null ? undefined : ctx.world.groups.find((g) => g.id === ctx.home);
+  return { item: home ?? null };
+}
+
+export function planActions(actions, base, home = null) {
+  const ctx = { world: cloneWorld(base), createdBy: new Map(), index: 0, next: 1, home };
   return actions.map((a, i) => {
     ctx.index = i;
     try {
