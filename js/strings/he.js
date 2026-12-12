@@ -136,6 +136,7 @@ export const he = {
   'editor.newTechnique': 'טכניקה חדשה',
   'editor.editTechnique': 'עריכת טכניקה',
   'editor.createTechnique': 'יצירת טכניקה',
+  'editor.createGroup': 'יצירת תיקייה',
   'editor.saveChanges': 'שמירת שינויים',
   'editor.moreFields': 'שדות נוספים',
   'editor.newGroup': 'תיקייה חדשה',

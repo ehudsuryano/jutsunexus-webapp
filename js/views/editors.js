@@ -104,14 +104,11 @@ function leadsToEditor(selfId, selected) {
   return { el: h('div', {}, all.length > 8 ? filter : null, list), value: () => all.filter((x) => chosen.has(x.id)).map((x) => x.id) };
 }
 
-function saveBar(onSave) {
-  return h('button', { class: 'text-btn save-btn', type: 'button', onclick: onSave }, t('common.save'));
-}
-
 /**
- * The technique editor's save button, floating over the form, so a name alone is enough to create
- * a technique without scrolling past every field. While there is more form below, the form fades
- * behind it and a "More fields" chip (tap to scroll down) shows this is not the end of the page.
+ * An editor's save button, floating over the form, so a name alone is enough to create a
+ * technique or group without scrolling past every field. While there is more form below, the
+ * form fades behind it and a "More fields" chip (tap to scroll down) shows this is not the end
+ * of the page.
  *
  * Phone keyboards cover fixed elements (the layout viewport is not resized), so while one is open
  * the bar rides on top of it, measured with visualViewport. Listeners drop themselves once the
@@ -302,7 +299,11 @@ export function renderGroupEditor({ id, inGroup }) {
     title: existing ? t('editor.editGroup') : t('editor.newGroup'),
     back: existing ? routes.group(g.id) : routes.group(validGroupId(g.parentId)),
     tab: 'library',
-    actions: [saveBar(save)],
+  });
+
+  const floating = floatingSave({
+    label: existing ? t('editor.saveChanges') : t('editor.createGroup'),
+    nameInput: name,
   });
 
   fill($main(), h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); save(); } },
@@ -312,6 +313,7 @@ export function renderGroupEditor({ id, inGroup }) {
     field(t('editor.tags'), tags),
     field(t('technique.notes'), notes),
     h('div', { class: 'form-field' }, h('span', { class: 'form-label' }, t('editor.cover')), cover.el),
-    h('button', { class: 'btn block', type: 'submit' }, t('common.save'))));
+    floating.end,
+    floating.bar));
   if (!existing) setTimeout(() => name.focus(), 50);
 }

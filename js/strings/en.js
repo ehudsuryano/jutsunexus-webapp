@@ -129,6 +129,7 @@ export const en = {
   'editor.newTechnique': 'New technique',
   'editor.editTechnique': 'Edit technique',
   'editor.createTechnique': 'Create technique',
+  'editor.createGroup': 'Create group',
   'editor.saveChanges': 'Save changes',
   'editor.moreFields': 'More fields',
   'editor.newGroup': 'New group',
