@@ -5,7 +5,7 @@
  *   #/  #/g/<id>  #/t/<id>  #/t/<id>/edit  #/g/<id>/edit  #/new/t/<group|root>  #/new/g/<group|root>
  *   #/import  #/import/<group|root>  #/link/<t1.token>  #/search  #/more
  *   #/graph/<group|all>[/<technique to show>]  #/map/<technique>  #/qr/<technique>  #/youtube/<technique>  #/profile
- *   #/practice  #/ai[/<group>]  #/ai-review  #/check/<Drive file id> (a tapped update notification)
+ *   #/practice  #/ai[/<group> | /t/<technique> | /m/<media> | /practice | /profile]  #/ai-review  #/check/<Drive file id> (a tapped update notification)
  * A technique link's own fragment (#t1.…) and ?open=<package link> are accepted on arrival too.
  */
 import { load, videosToCheck, fixStoredVideoLevels } from './library.js';
@@ -61,7 +61,7 @@ function route() {
     if (a === 'more') return renderMore();
     if (a === 'profile') return renderProfile();
     if (a === 'practice') return renderPractice();
-    if (a === 'ai') return renderAskAi(b || null);
+    if (a === 'ai') return renderAskAi(b || null, c || null);
     if (a === 'ai-review') return renderAiReview();
     if (a === 'qr' && b) return renderQr(b);
     if (a === 'drive' && b) return renderDrive(b, c || null);

@@ -38,6 +38,13 @@ export function openPlayer(items, startIndex = 0, options = {}) {
   const pinnedKeys = new Set();
 
   const caption = h('span', { class: 'pl-caption', dir: 'auto' });
+  // Ask AI about the item on screen ("this video"). The player's own history entry becomes the
+  // Ask AI page, so Back from there returns to where the player was opened.
+  const askAiBtn = iconButton('sparkle', t('ai.title'), () => {
+    const id = liveMedia().id;
+    close(true);
+    location.replace(`#/ai/m/${encodeURIComponent(id)}`);
+  });
   const prevBtn = iconButton('prev', t('player.previous'), () => go(-1));
   const nextBtn = iconButton('next', t('player.next'), () => go(1));
   const stage = h('div', { class: 'pl-stage' });
@@ -62,7 +69,7 @@ export function openPlayer(items, startIndex = 0, options = {}) {
     markerRow);
 
   const root = h('div', { class: 'player', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('player.title') },
-    h('div', { class: 'pl-bar' }, iconButton('close', t('common.close'), () => close()), caption, h('span', { class: 'spacer' }), prevBtn, nextBtn),
+    h('div', { class: 'pl-bar' }, iconButton('close', t('common.close'), () => close()), caption, h('span', { class: 'spacer' }), askAiBtn, prevBtn, nextBtn),
     h('div', { class: 'pl-stagewrap' }, stage, noteBubble),
     videoBar);
   document.body.append(root);

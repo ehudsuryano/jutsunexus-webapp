@@ -203,7 +203,7 @@ function stat(iconName, value, label) {
 
 export function renderPractice() {
   const rerender = () => renderPractice();
-  chrome({ title: t('practice.tabPractice'), tab: 'practice', actions: [iconButton('add', t('practice.logPractice'), () => logForPickedTechnique(rerender))] });
+  chrome({ title: t('practice.tabPractice'), tab: 'practice', actions: [iconButton('sparkle', t('ai.title'), () => nav('/ai/practice')), iconButton('add', t('practice.logPractice'), () => logForPickedTechnique(rerender))] });
   const entries = allEntries();
   const now = Date.now();
   if (month == null) month = monthStart(now);

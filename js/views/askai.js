@@ -38,20 +38,41 @@ const HOME_KEY = 'jn.aiHome';
 let draftRequest = '';
 
 /**
- * The answer waiting for review (kept for this tab, so a reload keeps it). `home` is the group Ask
- * AI was opened from: new things the AI gave no place go there (null = the top level).
+ * The answer waiting for review (kept for this tab, so a reload keeps it). `where` is where Ask AI
+ * was opened ({ groupId?, techniqueId?, mediaId?, place? }): it says what "this" means and where
+ * new things the AI gave no place go.
  */
-export function setPendingAnswer(text, home = null) {
-  pendingHome = home;
+export function setPendingAnswer(text, where = {}) {
+  pendingWhere = where;
   try {
     sessionStorage.setItem(ANSWER_KEY, text);
-    sessionStorage.setItem(HOME_KEY, home ?? '');
+    sessionStorage.setItem(HOME_KEY, JSON.stringify(where || {}));
   } catch { pendingAnswer = text; }
 }
 let pendingAnswer = '';
-let pendingHome = null;
-function pendingHomeId() {
-  try { return sessionStorage.getItem(HOME_KEY) || null; } catch { return pendingHome; }
+let pendingWhere = {};
+function pendingWhereNow() {
+  try {
+    const raw = sessionStorage.getItem(HOME_KEY);
+    if (!raw) return pendingWhere;
+    // Before 1.8.2 this held a bare group id.
+    if (!raw.startsWith('{')) return { groupId: raw };
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' ? v : {};
+  } catch { return pendingWhere; }
+}
+
+/**
+ * Where Ask AI was opened, from its route: #/ai, #/ai/<group>, #/ai/t/<technique>,
+ * #/ai/m/<media>, #/ai/practice, #/ai/profile. Also where Back goes.
+ */
+function whereFromRoute(kind, id) {
+  if (kind === 't' && id && lib.techniques.has(id)) return { where: { techniqueId: id }, back: routes.technique(id) };
+  if (kind === 'm' && id && lib.media.has(id)) return { where: { mediaId: id }, back: routes.technique(lib.media.get(id).techniqueId) };
+  if (kind === 'practice') return { where: { place: 'practice' }, back: '/practice' };
+  if (kind === 'profile') return { where: { place: 'profile' }, back: '/profile' };
+  const groupId = validGroupId(kind);
+  return { where: groupId ? { groupId } : {}, back: groupId ? routes.group(groupId) : '/' };
 }
 function pendingAnswerText() {
   try { return sessionStorage.getItem(ANSWER_KEY) || pendingAnswer; } catch { return pendingAnswer; }
@@ -97,26 +118,26 @@ function recognizer(voiceLang) {
 }
 
 /** Opens the review when `text` holds an action block; says so when it doesn't. */
-function review(text, home = null) {
+function review(text, where = {}) {
   const actions = parseAiReply(text || '');
   if (!actions) { toast(t('ai.nothingFound'), 4500); return false; }
-  setPendingAnswer(text, home);
+  setPendingAnswer(text, where);
   nav('/ai-review');
   return true;
 }
 
 // --- Ask AI -----------------------------------------------------------------------------------------
 
-export function renderAskAi(groupArg) {
-  const groupId = validGroupId(groupArg);
-  try { sessionStorage.setItem(BACK_KEY, groupId ? routes.group(groupId) : '/'); } catch { /* private mode */ }
-  chrome({ title: t('ai.title'), back: groupId ? routes.group(groupId) : '/' });
+export function renderAskAi(kind, id) {
+  const { where, back } = whereFromRoute(kind, id);
+  try { sessionStorage.setItem(BACK_KEY, back); } catch { /* private mode */ }
+  chrome({ title: t('ai.title'), back });
 
   // The world is read now, so the message can be built inside the tap that copies it.
   let world = null;
   const ready = loadWorld().then((w) => { world = w; });
 
-  const request = followTyping(h('textarea', { class: 'field', rows: 4, maxlength: 4000, placeholder: t('ai.placeholder'), 'aria-label': t('ai.step1'), dir: 'auto' }));
+  const request = followTyping(h('textarea', { class: 'field', rows: 4, maxlength: 4000, placeholder: t(where.mediaId ? 'ai.placeholderVideo' : 'ai.placeholder'), 'aria-label': t('ai.step1'), dir: 'auto' }));
   request.value = draftRequest;
   request.addEventListener('input', () => { draftRequest = request.value; });
 
@@ -170,7 +191,7 @@ export function renderAskAi(groupArg) {
     const text = request.value.trim();
     if (!text) { toast(t('ai.writeFirst')); request.focus(); return null; }
     if (!world) { toast(t('common.loading')); return null; }
-    return buildRequestMessage(world, text, groupId);
+    return buildRequestMessage(world, text, where);
   };
 
   const sendTo = async (site) => {
@@ -225,15 +246,20 @@ export function renderAskAi(groupArg) {
       return;
     }
     if (!text.trim()) { toast(t('ai.clipboardEmpty')); return; }
-    review(text, groupId);
+    review(text, where);
   });
-  const reviewBtn = h('button', { class: 'btn tonal', type: 'button', onclick: () => review(answerBox.value, groupId) }, t('ai.review'));
+  const reviewBtn = h('button', { class: 'btn tonal', type: 'button', onclick: () => review(answerBox.value, where) }, t('ai.review'));
   answerBox.addEventListener('input', () => {
     // A paste into the box with a whole answer goes straight to the review.
-    if (parseAiReply(answerBox.value)) review(answerBox.value, groupId);
+    if (parseAiReply(answerBox.value)) review(answerBox.value, where);
   });
 
-  const group = groupId ? lib.groups.get(groupId) : null;
+  const group = where.groupId ? lib.groups.get(where.groupId) : null;
+  const media = where.mediaId ? lib.media.get(where.mediaId) : null;
+  const technique = lib.techniques.get(media ? media.techniqueId : where.techniqueId || '');
+  const contextLine = media && technique ? t('ai.aboutMedia', { name: technique.name })
+    : technique ? t('ai.aboutTechnique', { name: technique.name })
+      : group ? t('ai.goesInto', { group: groupPathOf({ groupById: (gid) => lib.groups.get(gid) }, group.id) }) : null;
   const regular = h('div', { class: 'card' },
     h('h2', {}, t('ai.regularTitle')),
     h('p', {}, t('ai.regularBody')),
@@ -250,7 +276,7 @@ export function renderAskAi(groupArg) {
       h('h2', {}, t('ai.step1')),
       request,
       h('div', { class: 'row', style: { marginTop: '8px' } }, micBtn, langBtn, h('span', { class: 'small muted' }, t('ai.voiceHint'))),
-      group ? h('p', { class: 'small muted', dir: 'auto' }, t('ai.goesInto', { group: groupPathOf({ groupById: (id) => lib.groups.get(id) }, group.id) })) : null),
+      contextLine ? h('p', { class: 'small muted', dir: 'auto' }, contextLine) : null),
     h('section', { class: 'section' },
       h('h2', {}, t('ai.sendTo')),
       h('p', { class: 'small muted' }, t('ai.sendToHint')),
@@ -290,7 +316,7 @@ export async function renderAiReview() {
   }
   fill($main(), h('p', { class: 'loading' }, t('common.loading')));
   const world = await loadWorld();
-  const steps = planActions(actions, world, pendingHomeId());
+  const steps = planActions(actions, world, pendingWhereNow());
   // Deletions start unticked: the user opts in to each one.
   const selected = steps.map((s) => s.error == null && !s.danger);
   let results = null;

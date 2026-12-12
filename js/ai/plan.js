@@ -15,8 +15,10 @@
 import { t, tn } from '../i18n.js';
 import {
   lib, newGroup, newTechnique, saveGroup, saveTechnique, deleteGroup, deleteTechnique, setFavorite,
-  canMoveGroup, validGroupId, DIFFICULTIES, CLASSIFICATIONS,
+  canMoveGroup, validGroupId, DIFFICULTIES, CLASSIFICATIONS, commit, deleteMedia, mediaOf, uuid,
 } from '../library.js';
+import { cleanMarkers } from '../markers.js';
+import { homeGroupOf } from './brief.js';
 import { setMeta } from '../db.js';
 import { setPref } from '../prefs.js';
 import { setLibraryLayout } from '../graph/view.js';
@@ -24,7 +26,7 @@ import {
   clampRating, dayKey, dayLabel, shiftDays, startOfDay, MAX_REPS, PRACTICE_NOTE_MAX,
   logPractice, updatePractice, deletePractice,
 } from '../practice.js';
-import { cloneWorld, groupPathOf, NEW_ID_PREFIX, techniquePathOf } from './world.js';
+import { clock, cloneWorld, groupPathOf, NEW_ID_PREFIX, techniquePathOf } from './world.js';
 
 // --- Reading fields --------------------------------------------------------------------------
 
@@ -354,6 +356,94 @@ function areRelated(a, b) {
   return (a.relatedIds || []).includes(b.id) || (b.relatedIds || []).includes(a.id);
 }
 
+/** findTechnique, or the technique Ask AI was opened on when the AI named none. */
+function findTq(ctx, ref) {
+  if (ref === undefined && ctx.here != null) {
+    const x = ctx.world.techniqueById(ctx.here);
+    if (x) return { item: x };
+  }
+  return findTechnique(ctx.world, ref);
+}
+
+const ALL = /^(?:all|every|everything|הכל|הכול|כולם|את כולם)$/i;
+
+/** A list of references: an array, one value, or "1, 2". */
+function refs(v) {
+  if (v == null) return [];
+  if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter((x) => x.length > 0);
+  return String(v).split(',').map((x) => x.trim()).filter((x) => x.length > 0);
+}
+
+/** "#3", "video 3" or "3" → 3. */
+function numberIn(ref) {
+  const m = /^(?:#|clip\s*|video\s*|media\s*|קליפ\s*|סרטון\s*)?(\d+)$/i.exec(String(ref).trim());
+  return m ? Number(m[1]) : null;
+}
+
+function mediaLabel(p) {
+  const kind = p.item.type === 'VIDEO' ? t('ai.mediaVideo') : p.item.type === 'IMAGE' ? t('ai.mediaPhoto') : p.item.fileName;
+  const length = p.item.durationMs > 0 ? ` · ${clock(p.item.durationMs)}` : '';
+  return t('ai.lnMedia', { n: p.n, kind, length });
+}
+
+/** A technique's media an action names (numbers or "all"; none = the media being watched). */
+function pickMedia(ctx, x, v) {
+  const list = ctx.base.media.get(x.id) || [];
+  if (list.length === 0) return { error: t('ai.errNoMedia', { name: x.name }) };
+  let wanted = refs(v);
+  if (wanted.length === 0 && ctx.mediaHere != null) {
+    const n = list.findIndex((m) => m.id === ctx.mediaHere) + 1;
+    if (n > 0) wanted = [String(n)];
+  }
+  if (wanted.length === 0) return { error: t('ai.errMissing', { field: 'media' }) };
+  const out = [];
+  for (const ref of wanted) {
+    if (ALL.test(ref)) {
+      list.forEach((item, i) => {
+        if (!ctx.usedMedia.has(item.id) && !out.some((p) => p.item === item)) out.push({ n: i + 1, item });
+      });
+      continue;
+    }
+    const n = numberIn(ref);
+    const item = n != null ? list[n - 1] : undefined;
+    if (!item) return { error: t('ai.errNoMediaN', { n: ref, name: x.name }) };
+    if (ctx.usedMedia.has(item.id)) return { error: t('ai.errMediaUsed', { n: ref }) };
+    if (!out.some((p) => p.item === item)) out.push({ n, item });
+  }
+  if (out.length === 0) return { error: t('ai.errNoMedia', { name: x.name }) };
+  return { item: out };
+}
+
+/** "1:25", "85", "1:02:03" or a number of seconds → milliseconds. */
+function parseTime(v) {
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return Math.round(v * 1000);
+  const s = str(v);
+  if (!s) return null;
+  const parts = s.split(':').map((x) => x.trim());
+  if (parts.length > 3 || parts.some((x) => !/^\d+(?:\.\d+)?$/.test(x))) return null;
+  return Math.round(parts.reduce((acc, x) => acc * 60 + Number(x), 0) * 1000);
+}
+
+/** One video of a technique, for the marker actions: { x, video } or { step }. */
+function pickVideo(ctx, a, title) {
+  const found = findTq(ctx, a.technique);
+  if (found.error) return { step: failed(title(str(a.technique) ?? '?'), found.error) };
+  const x = found.item;
+  const locked = lockedError(ctx.world, x.name, x.groupId);
+  if (locked) return { step: failed(title(x.name), locked) };
+  const picked = pickMedia(ctx, x, a.media ?? a.video);
+  if (picked.error) return { step: failed(title(x.name), picked.error) };
+  if (picked.item.length !== 1 || picked.item[0].item.type !== 'VIDEO') return { step: failed(title(x.name), t('ai.errOneVideo')) };
+  return { x, video: picked.item[0] };
+}
+
+/** Saves a media row's changed fields, keeping whatever else it has now. */
+async function saveMediaRow(id, change) {
+  const current = lib.media.get(id);
+  if (!current) throw new Error(t('ai.errGone'));
+  await commit({ media: [{ ...current, ...change }] });
+}
+
 function planOne(a, ctx) {
   const w = ctx.world;
   switch (a.do) {
@@ -477,7 +567,7 @@ function planOne(a, ctx) {
     }
 
     case 'edit_technique': {
-      const found = findTechnique(w, a.technique ?? a.name);
+      const found = findTq(ctx, a.technique ?? a.name);
       if ('error' in found) return failed(t('ai.stEditTechnique', { name: str(a.technique) ?? '?' }), found.error);
       const x = found.item;
       const title = t('ai.stEditTechnique', { name: x.name });
@@ -505,7 +595,7 @@ function planOne(a, ctx) {
     }
 
     case 'move_technique': {
-      const found = findTechnique(w, a.technique ?? a.name);
+      const found = findTq(ctx, a.technique ?? a.name);
       if ('error' in found) return failed(t('ai.stMoveTechnique', { name: str(a.technique) ?? '?', to: '?' }), found.error);
       const x = found.item;
       const dest = findDestination(w, a.to ?? a.group);
@@ -531,7 +621,7 @@ function planOne(a, ctx) {
     }
 
     case 'delete_technique': {
-      const found = findTechnique(w, a.technique ?? a.name);
+      const found = findTq(ctx, a.technique ?? a.name);
       if ('error' in found) return failed(t('ai.stDeleteTechnique', { name: str(a.technique) ?? '?' }), found.error);
       const x = found.item;
       const title = t('ai.stDeleteTechnique', { name: techniquePathOf(w, x) });
@@ -547,7 +637,7 @@ function planOne(a, ctx) {
 
     case 'favorite':
     case 'unfavorite': {
-      const found = findTechnique(w, a.technique ?? a.name);
+      const found = findTq(ctx, a.technique ?? a.name);
       const on = a.do === 'unfavorite' ? false : bool(a.on ?? a.favorite ?? a.value) ?? true;
       const key = on ? 'ai.stFavoriteOn' : 'ai.stFavoriteOff';
       if ('error' in found) return failed(t(key, { name: str(a.technique) ?? '?' }), found.error);
@@ -569,7 +659,7 @@ function planOne(a, ctx) {
       const key = kind === 'related'
         ? connect ? 'ai.stConnectRelated' : 'ai.stDisconnectRelated'
         : connect ? 'ai.stConnectLeads' : 'ai.stDisconnectLeads';
-      const from = findTechnique(w, a.from ?? a.technique);
+      const from = findTq(ctx, a.from ?? a.technique);
       const to = findTechnique(w, a.to);
       const title = t(key, {
         from: 'item' in from ? from.item.name : str(a.from) ?? '?',
@@ -609,7 +699,7 @@ function planOne(a, ctx) {
     }
 
     case 'log_practice': {
-      const found = findTechnique(w, a.technique ?? a.name);
+      const found = findTq(ctx, a.technique ?? a.name);
       const day = parseDay(a.date);
       const dayText = 'at' in day ? dayLabel(day.at) : str(a.date) ?? '';
       if ('error' in found) return failed(t('ai.stLog', { name: str(a.technique) ?? '?', day: dayText }), found.error);
@@ -637,7 +727,7 @@ function planOne(a, ctx) {
     case 'edit_practice':
     case 'delete_practice': {
       const editing = a.do === 'edit_practice';
-      const found = findTechnique(w, a.technique ?? a.name);
+      const found = findTq(ctx, a.technique ?? a.name);
       const day = parseDay(a.date);
       const dayText = 'at' in day ? dayLabel(day.at) : str(a.date) ?? '';
       const key = editing ? 'ai.stEditPractice' : 'ai.stDeletePractice';
@@ -757,6 +847,114 @@ function planOne(a, ctx) {
       };
     }
 
+    case 'file_clips':
+    case 'file_clip':
+    case 'delete_clips':
+    case 'delete_clip':
+      return { ...failed(t('ai.stInbox'), t('ai.errInboxApp')), danger: a.do.startsWith('delete') };
+
+    case 'move_media':
+    case 'delete_media': {
+      const moving = a.do === 'move_media';
+      const found = findTq(ctx, a.technique ?? a.from);
+      const fromName = found.item ? found.item.name : str(a.technique) ?? '?';
+      const dest = moving ? findTechnique(w, a.to) : null;
+      const toName = dest && dest.item ? dest.item.name : str(a.to) ?? '?';
+      const picked = found.item ? pickMedia(ctx, found.item, a.media ?? a.video) : null;
+      const n = picked && picked.item ? picked.item.length : 1;
+      const title = moving
+        ? tn('ai.stMoveMedia', n, { from: fromName, to: toName })
+        : tn('ai.stDeleteMedia', n, { name: fromName });
+      const fail = (error) => ({ ...failed(title, error), danger: !moving });
+      if (found.error) return fail(found.error);
+      const x = found.item;
+      const locked = lockedError(w, x.name, x.groupId);
+      if (locked) return fail(locked);
+      if (dest && dest.error) return fail(dest.error);
+      if (dest && w.isLockedTechnique(dest.item)) return fail(t('ai.errLockedTarget', { name: dest.item.name }));
+      if (dest && dest.item.id === x.id) return fail(t('ai.errNothing'));
+      if (!picked || picked.error) return fail(picked ? picked.error : t('ai.errMissing', { field: 'media' }));
+      const ids = picked.item.map((p) => p.item.id);
+      for (const id of ids) ctx.usedMedia.add(id);
+      const toId = dest ? dest.item.id : null;
+      return {
+        title,
+        lines: picked.item.map(mediaLabel),
+        danger: !moving,
+        error: null,
+        deps: depsOf(ctx, toId),
+        run: async (made) => {
+          if (toId == null) {
+            for (const id of ids) await deleteMedia(id);
+            return;
+          }
+          const target = real(made, toId);
+          let order = mediaOf(target).reduce((m, row) => Math.max(m, row.sortOrder ?? 0), 0);
+          for (const id of ids) await saveMediaRow(id, { techniqueId: target, sortOrder: ++order });
+        },
+      };
+    }
+
+    case 'add_markers':
+    case 'add_marker': {
+      const pick = pickVideo(ctx, a, (name) => t('ai.stAddMarkers', { name }));
+      if (pick.step) return pick.step;
+      const { x, video } = pick;
+      const title = t('ai.stAddMarkers', { name: x.name });
+      const raw = Array.isArray(a.markers) ? a.markers : a.marker != null ? [a.marker] : [];
+      const added = [];
+      for (const r of raw) {
+        const o = r && typeof r === 'object' ? r : { time: r };
+        const timeMs = parseTime(o.time ?? o.at);
+        if (timeMs == null) return failed(title, t('ai.errBadTime', { value: String(o.time ?? '') }));
+        const length = video.item.durationMs;
+        if (length > 0 && timeMs > length) return failed(title, t('ai.errPastEnd', { value: clock(timeMs), length: clock(length) }));
+        added.push({ timeMs, note: text(o.note ?? o.label ?? o.text) ?? '' });
+      }
+      if (added.length === 0) return failed(title, t('ai.errMissing', { field: 'markers' }));
+      const id = video.item.id;
+      return {
+        title,
+        lines: [mediaLabel(video), ...added.map((m) => t('ai.lnMarker', { time: clock(m.timeMs), note: m.note }))],
+        danger: false,
+        error: null,
+        deps: [],
+        run: async () => {
+          const current = lib.media.get(id);
+          if (!current) throw new Error(t('ai.errGone'));
+          await saveMediaRow(id, { markers: cleanMarkers([...cleanMarkers(current.markers), ...added.map((m) => ({ id: uuid(), ...m }))]) });
+        },
+      };
+    }
+
+    case 'remove_markers':
+    case 'remove_marker': {
+      const pick = pickVideo(ctx, a, (name) => t('ai.stRemoveMarkers', { name }));
+      if (pick.step) return pick.step;
+      const { x, video } = pick;
+      const title = t('ai.stRemoveMarkers', { name: x.name });
+      const given = refs(a.times ?? a.time);
+      const times = given.map((v) => parseTime(v));
+      if (times.some((v) => v == null)) return failed(title, t('ai.errBadTime', { value: given.join(', ') }));
+      const seconds = new Set(times.map((v) => Math.round(v / 1000)));
+      const gone = (video.item.markers || []).filter((m) => seconds.size === 0 || seconds.has(Math.round(m.timeMs / 1000)));
+      if (gone.length === 0) return failed(title, t('ai.errNoMarkers'));
+      const goneIds = new Set(gone.map((m) => m.id));
+      const id = video.item.id;
+      return {
+        title,
+        lines: [mediaLabel(video), ...gone.map((m) => t('ai.lnMarker', { time: clock(m.timeMs), note: m.note }))],
+        danger: true,
+        error: null,
+        deps: [],
+        run: async () => {
+          const current = lib.media.get(id);
+          if (!current) throw new Error(t('ai.errGone'));
+          await saveMediaRow(id, { markers: cleanMarkers(current.markers).filter((m) => !goneIds.has(m.id)) });
+        },
+      };
+    }
+
     default:
       return failed(t('ai.stUnknown', { name: a.do }), t('ai.errUnknown'));
   }
@@ -773,8 +971,20 @@ function placeOf(ctx, a, keys) {
   return { item: home ?? null };
 }
 
-export function planActions(actions, base, home = null) {
-  const ctx = { world: cloneWorld(base), createdBy: new Map(), index: 0, next: 1, home };
+/** `where` is where Ask AI was opened ({ groupId?, techniqueId?, mediaId?, place? }). */
+export function planActions(actions, base, where = {}) {
+  const media = where.mediaId ? [...base.media.values()].flat().find((m) => m.id === where.mediaId) : undefined;
+  const ctx = {
+    world: cloneWorld(base),
+    base,
+    here: (media && media.techniqueId) || where.techniqueId || null,
+    mediaHere: media ? media.id : null,
+    usedMedia: new Set(),
+    createdBy: new Map(),
+    index: 0,
+    next: 1,
+    home: homeGroupOf(base, where),
+  };
   return actions.map((a, i) => {
     ctx.index = i;
     try {

@@ -9,7 +9,7 @@
  */
 import { lang } from '../i18n.js';
 import { dayKey } from '../practice.js';
-import { groupPathOf, techniquePathOf } from './world.js';
+import { clock, groupPathOf, techniquePathOf } from './world.js';
 
 const ACTIONS = `Actions (fields with ? are optional; leave out anything that isn't changing):
 - create_group: name, parent? (the group it goes inside; leave it out to put it where I'm looking, null for the top level of the library), description?, tags?, notes?
@@ -26,6 +26,12 @@ const ACTIONS = `Actions (fields with ? are optional; leave out anything that is
 - log_practice: technique, date (YYYY-MM-DD, "today" or "yesterday"), reps?, rating? (1-5), note?
 - edit_practice: technique, date (finds that day's entry), then any of: reps, rating, note, new_date
 - delete_practice: technique, date
+- file_clips: clips (ids from my capture inbox, or "all"), technique (where they go; it can be one you create earlier in the block). Moves the videos out of the inbox onto the technique.
+- delete_clips: clips (inbox ids, or "all")
+- move_media: technique, media (numbers from that technique's media list, or "all"), to (another technique; it can be one created earlier in the block)
+- delete_media: technique, media (numbers, or "all")
+- add_markers: technique, media (the number of one video), markers ([{"time": "1:25", "note": "..."}]: points in the video, each with a short note)
+- remove_markers: technique, media (one video's number), times? (["1:25"]; leave out to remove all of that video's markers)
 - edit_profile: any of: display_name, username, bio, martial_arts (replaces the list: [{"name": "...", "rank": "...", "years": 0}]), add_martial_art ({"name": "...", "rank": "...", "years": 0})
 - set_preference: any of: sort (name, modified, created or practiced), view (cards, list or compact), layout (list or graph), photo_quality (original, high or balanced)`;
 
@@ -48,11 +54,12 @@ Rules:
 - Use the exact names from my library summary. When a name appears more than once, use its path, e.g. "BJJ › Guard › Scissor Sweep". You can refer to things created earlier in the same block.
 - One block can hold many actions; they run in order.
 - Only include changes I asked for or agreed to. Ask me before deleting anything.
-- Items marked "syllabus, read-only" come from a subscription: you can only favorite them, log practice for them, or connect other techniques to them.
+- Items marked "syllabus, read-only" come from a subscription: you can only favorite them, log practice for them, or connect other techniques to them. Their media can't be changed either.
+- You can't watch the videos: go by what I tell you about them. Inbox clips are numbered as my inbox shows them (1 = newest); always refer to a clip by its id. A technique's media are numbered in its own list. Numbers always mean the lists as sent here, even after earlier actions in the block.
 - Don't make up web links: only add links I give you or that you're sure exist.
 - Write names, descriptions, steps and notes in ${language}. Keep the JSON keys and the capitalised values exactly as shown.
 - If I only ask a question or want advice, just answer, with no block.
-- Photos, videos, sharing, backups and syllabus subscriptions can't be done from here: tell me to do those in the app.
+- Recording or adding new photos and videos (other than filing inbox clips), sharing, backups and syllabus subscriptions can't be done from here: tell me to do those in the app.
 - After a block, add one short line reminding me to copy your whole reply back to JutsuNexus.`;
 }
 
@@ -92,6 +99,7 @@ function techniqueLines(world, x, full) {
   const practice = world.practiceOf(x.id);
   if (practice.count > 0) facts.push(`practiced ${practice.count}x, last ${dayKey(practice.last)}`);
   if (!full && list(x.steps).length > 0) facts.push(`${x.steps.length} steps`);
+  const media = (world.media && world.media.get(x.id)) || [];
 
   const lines = [`- ${techniquePathOf(world, x)}${facts.length > 0 ? ` | ${facts.join(' | ')}` : ''}`];
   if (full) {
@@ -102,7 +110,19 @@ function techniqueLines(world, x, full) {
       lines.push(`    links: ${x.links.map((l) => (l.title ? `${l.title} (${l.url})` : l.url)).join(', ')}`);
     }
   }
+  if (media.length > 0) lines.push(`    media: ${media.map((m, i) => `${i + 1}. ${mediaLine(m)}`).join('; ')}`);
   return lines;
+}
+
+/** "video 0:42 (markers: 0:15 "grip break")", "photo", "document "notes.pdf"". */
+export function mediaLine(m) {
+  if (m.type === 'IMAGE') return 'photo';
+  if (m.type !== 'VIDEO') return `document "${m.fileName}"`;
+  const length = m.durationMs > 0 ? ` ${clock(m.durationMs)}` : '';
+  const markers = (m.markers || []).length > 0
+    ? ` (markers: ${m.markers.map((k) => `${clock(k.timeMs)}${k.note ? ` "${oneLine(k.note, 60)}"` : ''}`).join(', ')})`
+    : '';
+  return `video${length}${markers}`;
 }
 
 function groupLine(world, g) {
@@ -155,14 +175,50 @@ export function buildLibrarySummary(world) {
   return full.length <= FULL_SUMMARY_LIMIT ? full : buildSummary(world, false);
 }
 
-/** One message with everything: instructions, the library and the request. */
-export function buildRequestMessage(world, request, currentGroupId) {
-  const parts = [buildInstructions(), buildLibrarySummary(world), `Today is ${dayKey(Date.now())}.`];
-  if (currentGroupId != null && world.groupById(currentGroupId)) {
-    parts.push(`I'm looking at the group "${groupPathOf(world, currentGroupId)}"; new things go there unless I say otherwise (leave out "parent" / "group" for here; use null for the top level).`);
-  } else {
-    parts.push(`I'm at the top level of my library, not inside any group: new groups and techniques go at the top level (leave out "parent" / "group") unless I say otherwise.`);
+const TOP_LEVEL_DEFAULT = 'New groups and techniques go at the top level of my library (leave out "parent" / "group") unless I say otherwise.';
+
+/**
+ * Where Ask AI was opened: { groupId?, techniqueId?, mediaId?, place?: 'practice' | 'profile' }.
+ * Says what "here", "this technique" and "this video" mean, and where new things go.
+ */
+export function whereLine(world, where = {}) {
+  const lines = [];
+  const media = where.mediaId ? [...world.media.values()].flat().find((m) => m.id === where.mediaId) : undefined;
+  const technique = world.techniqueById((media && media.techniqueId) || where.techniqueId || '');
+  if (media && technique) {
+    const n = (world.media.get(technique.id) || []).findIndex((m) => m.id === media.id) + 1;
+    lines.push(`I'm watching media ${n} (${mediaLine(media)}) of the technique "${techniquePathOf(world, technique)}". "This video" means it: technique "${techniquePathOf(world, technique)}", media ${n}.`);
+  } else if (technique) {
+    lines.push(`I'm looking at the technique "${techniquePathOf(world, technique)}". "This technique" or "it" means it.`);
+  } else if (where.place === 'practice') {
+    lines.push(`I'm looking at my practice log.`);
+  } else if (where.place === 'profile') {
+    lines.push(`I'm looking at my profile.`);
   }
+  const groupId = where.groupId || (technique && !media ? technique.groupId : null);
+  if (where.groupId && world.groupById(where.groupId)) {
+    lines.push(`I'm looking at the group "${groupPathOf(world, where.groupId)}"; new things go there unless I say otherwise (leave out "parent" / "group" for here; use null for the top level).`);
+  } else if (groupId && world.groupById(groupId)) {
+    lines.push(`New things go in its group "${groupPathOf(world, groupId)}" unless I say otherwise (leave out "parent" / "group" for there; use null for the top level).`);
+  } else if (lines.length === 0) {
+    lines.push(`I'm at the top level of my library, not inside any group. ${TOP_LEVEL_DEFAULT}`);
+  } else {
+    lines.push(TOP_LEVEL_DEFAULT);
+  }
+  return lines.join(' ');
+}
+
+/** The group new things go into when the AI gives them no place (null = the top level). */
+export function homeGroupOf(world, where = {}) {
+  if (where.groupId) return where.groupId;
+  if (where.mediaId) return null;
+  const x = world.techniqueById(where.techniqueId || '');
+  return x ? x.groupId : null;
+}
+
+/** One message with everything: instructions, the library and the request. */
+export function buildRequestMessage(world, request, where = {}) {
+  const parts = [buildInstructions(), buildLibrarySummary(world), `Today is ${dayKey(Date.now())}.`, whereLine(world, where)];
   parts.push(`My request: ${String(request || '').trim()}`);
   return parts.join('\n\n');
 }

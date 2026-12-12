@@ -3,7 +3,8 @@
  * that later actions can name what earlier ones create, rename or move. Ids of things created in
  * the plan start with NEW_ID_PREFIX until the plan is applied. (The Android app's src/ai/world.ts.)
  */
-import { lib } from '../library.js';
+import { lib, mediaOf } from '../library.js';
+import { cleanMarkers } from '../markers.js';
 import { getMeta } from '../db.js';
 import { lockedGroupIds } from '../subscriptions.js';
 import { getPref } from '../prefs.js';
@@ -50,6 +51,9 @@ export async function loadWorld() {
     locks: lockedGroupIds(),
     profile,
     prefs: { sortOption: getPref('sortOption'), viewMode: getPref('viewMode'), photoQuality: getPref('photoQuality'), libraryLayout: libraryLayout() },
+    // Each technique's media in its order. The web app has no capture inbox (the Android widget).
+    media: new Map([...lib.techniques.keys()].map((id) => [id, mediaOf(id).map((m) => ({ ...m, markers: cleanMarkers(m.markers) }))]).filter(([, list]) => list.length > 0)),
+    inbox: [],
   });
 }
 
@@ -64,6 +68,8 @@ export function cloneWorld(w) {
     locks: new Set(w.locks),
     profile: { ...w.profile, martialArts: clean(w.profile.martialArts) },
     prefs: { ...w.prefs },
+    media: new Map([...(w.media || new Map())].map(([id, list]) => [id, list.map((m) => ({ ...m, markers: [...(m.markers || [])] }))])),
+    inbox: [...(w.inbox || [])],
   });
 }
 
@@ -84,4 +90,13 @@ export function groupPathOf(world, groupId) {
 export function techniquePathOf(world, x) {
   const group = groupPathOf(world, x.groupId);
   return group ? `${group} › ${x.name}` : x.name;
+}
+
+/** "0:42", "12:05" or "1:02:03". */
+export function clock(ms) {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }

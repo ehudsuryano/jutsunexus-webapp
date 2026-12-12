@@ -40,6 +40,7 @@ export function renderTechnique(id) {
     actions: [
       locked ? null : favBtn,
       locked ? null : iconButton('edit', t('common.edit'), () => nav(`/t/${id}/edit`)),
+      iconButton('sparkle', t('ai.title'), () => nav(`/ai/t/${id}`)),
       iconButton('more', t('common.more'), () => techniqueMenu(x)),
     ],
   });

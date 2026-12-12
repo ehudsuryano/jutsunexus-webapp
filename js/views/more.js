@@ -188,7 +188,7 @@ function profileCard(p) {
 }
 
 export async function renderProfile() {
-  chrome({ title: t('profile.edit'), back: '/more', tab: 'more' });
+  chrome({ title: t('profile.edit'), back: '/more', tab: 'more', actions: [iconButton('sparkle', t('ai.title'), () => nav('/ai/profile'))] });
   const p = await loadProfile();
   const input = (value, attrs = {}) => followTyping(h('input', { class: 'field', type: 'text', value: value || '', autocomplete: 'off', ...attrs }));
   const name = input(p.displayName, { maxlength: 80 });
