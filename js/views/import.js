@@ -199,7 +199,7 @@ function subscribeBox(pkg, link, title, others) {
   const name = h('input', { class: 'field', type: 'text', value: pkg.rootName || title, dir: 'auto', maxlength: 120, placeholder: t('subs.namePlaceholder') });
   const bar = h('progress', { max: 1, value: 0, hidden: true });
   const msg = h('p', { class: 'small muted', hidden: true });
-  const btn = h('button', { class: 'btn tonal block', type: 'button' }, icon('school', 20), t('subs.subscribe'));
+  const btn = h('button', { class: 'btn soft block', type: 'button' }, icon('school', 20), t('subs.subscribe'));
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     for (const o of others) o.disabled = true;
@@ -215,11 +215,19 @@ function subscribeBox(pkg, link, title, others) {
       });
       const subName = lib.groups.get(rootGroupId)?.name || name.value.trim();
       toast(t('subs.subscribedTo', { name: subName }) + ' — ' + t('import.done', { techniques: result.techniques, media: result.media }), 5000);
-      // As the Android app does: offer notifications right away, for a Drive syllabus.
+      // Update notifications are on by default for a Drive syllabus, as in the Android app.
       const sub = listSubscriptions().find((s) => s.id === id);
       if (sub && canNotify(sub) && pushSupported() && Notification.permission !== 'denied') {
-        const yes = await confirmDialog({ title: t('notify.askTitle'), body: t('notify.askBody', { name: subName }), ok: t('notify.yes'), cancel: t('notify.no') });
-        if (yes) await toggleNotify(sub, true, subName);
+        let go = Notification.permission === 'granted';
+        if (Notification.permission === 'default') {
+          // Some browsers show their prompt only right after a tap; when none showed (still
+          // 'default'), ask with our own dialog, whose tap lets the browser ask.
+          let answer = 'default';
+          try { answer = (await Notification.requestPermission()) || 'default'; } catch { /* older browsers */ }
+          go = answer === 'granted' || (answer === 'default' &&
+            await confirmDialog({ title: t('notify.askTitle'), body: t('notify.askBody', { name: subName }), ok: t('notify.yes'), cancel: t('notify.no') }));
+        }
+        if (go) await toggleNotify(sub, true, subName);
       }
       nav(routes.group(rootGroupId), { replace: true });
     } catch (e) {

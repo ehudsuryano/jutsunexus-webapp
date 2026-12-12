@@ -191,6 +191,8 @@ main {
 .btn:hover { filter: brightness(1.08); }
 .btn:disabled { opacity: .45; cursor: default; filter: none; }
 .btn.tonal { background: var(--surface-high); color: var(--on-bg); }
+/* The app's colour, muted: a strong second choice next to a filled button (Subscribe). */
+.btn.soft { background: var(--primary-container); color: var(--on-primary-container); border: 1px solid var(--primary); }
 .btn.danger { background: #8E1E22; color: #fff; }
 .btn.block { display: flex; width: 100%; }
 
