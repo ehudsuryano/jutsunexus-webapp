@@ -108,6 +108,52 @@ function saveBar(onSave) {
   return h('button', { class: 'text-btn save-btn', type: 'button', onclick: onSave }, t('common.save'));
 }
 
+/**
+ * The technique editor's save button, floating over the form, so a name alone is enough to create
+ * a technique without scrolling past every field. While there is more form below, the form fades
+ * behind it and a "More fields" chip (tap to scroll down) shows this is not the end of the page.
+ *
+ * Phone keyboards cover fixed elements (the layout viewport is not resized), so while one is open
+ * the bar rides on top of it, measured with visualViewport. Listeners drop themselves once the
+ * editor has been left.
+ */
+function floatingSave({ label, nameInput }) {
+  const saveBtn = h('button', { class: 'btn float-save-btn', type: 'submit' }, icon('check', 20), label);
+  const moreChip = h('button', {
+    class: 'float-more', type: 'button',
+    onclick: () => window.scrollBy({ top: window.innerHeight * 0.8, behavior: 'smooth' }),
+  }, icon('down', 20), t('editor.moreFields'));
+  const bar = h('div', { class: 'float-save' }, moreChip, saveBtn);
+  const end = h('div', { class: 'float-save-end', 'aria-hidden': 'true' });
+
+  const syncName = () => { saveBtn.disabled = !nameInput.value.trim(); };
+  nameInput.addEventListener('input', syncName);
+  syncName();
+
+  let moreBelow = false;
+  let keyboard = 0;
+  const show = () => {
+    bar.classList.toggle('more', moreBelow && keyboard === 0);
+    bar.style.bottom = keyboard > 0 ? `${keyboard + 8}px` : '';
+  };
+  const io = new IntersectionObserver(([entry]) => {
+    if (!end.isConnected) { io.disconnect(); return; }
+    moreBelow = !entry.isIntersecting;
+    show();
+  }, { rootMargin: '0px 0px -150px 0px' });
+  io.observe(end);
+
+  const vv = window.visualViewport;
+  const onViewport = () => {
+    if (!bar.isConnected) { vv.removeEventListener('resize', onViewport); vv.removeEventListener('scroll', onViewport); return; }
+    const covered = window.innerHeight - vv.height - vv.offsetTop;
+    keyboard = covered > 80 ? covered : 0;
+    show();
+  };
+  if (vv) { vv.addEventListener('resize', onViewport); vv.addEventListener('scroll', onViewport); }
+  return { bar, end };
+}
+
 // --- technique ----------------------------------------------------------------------------------
 
 export function renderTechniqueEditor({ id, inGroup }) {
@@ -160,7 +206,11 @@ export function renderTechniqueEditor({ id, inGroup }) {
     title: existing ? t('editor.editTechnique') : t('editor.newTechnique'),
     back: existing ? routes.technique(x.id) : routes.group(validGroupId(x.groupId)),
     tab: 'library',
-    actions: [saveBar(save)],
+  });
+
+  const floating = floatingSave({
+    label: existing ? t('editor.saveChanges') : t('editor.createTechnique'),
+    nameInput: name,
   });
 
   fill($main(), h('form', { class: 'form', onsubmit: (e) => { e.preventDefault(); save(); } },
@@ -177,7 +227,8 @@ export function renderTechniqueEditor({ id, inGroup }) {
     h('div', { class: 'form-field' }, h('span', { class: 'form-label' }, t('technique.leadsTo')), h('span', { class: 'form-hint' }, t('editor.leadsToHint')), leads.el),
     h('div', { class: 'form-field' }, h('span', { class: 'form-label' }, t('technique.related')), related.el),
     h('div', { class: 'form-field' }, h('span', { class: 'form-label' }, t('editor.cover')), cover.el),
-    h('button', { class: 'btn block', type: 'submit' }, t('common.save'))));
+    floating.end,
+    floating.bar));
   if (!existing) setTimeout(() => name.focus(), 50);
 }
 
