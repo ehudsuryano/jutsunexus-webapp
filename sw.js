@@ -4,8 +4,12 @@
  *
  * Bump VERSION with every release: the new worker caches the new files, and the page offers an
  * "Update" button that swaps it in.
+ *
+ * Also shows syllabus update notifications (web push through Firebase Cloud Messaging; see
+ * js/notify.js), in the language the page last stored in the PREFS cache.
  */
-const VERSION = 'jn-web-1.7.3';
+const VERSION = 'jn-web-1.8.0';
+const PREFS = 'jn-prefs';
 const FILES = [
   './',
   'index.html',
@@ -26,6 +30,7 @@ const FILES = [
   'js/config.js',
   'js/drive.js',
   'js/subscriptions.js',
+  'js/notify.js',
   'js/views/drivescreen.js',
   'js/views/sharescreens.js',
   'js/app.js',
@@ -68,7 +73,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) if (key !== VERSION) await caches.delete(key);
+    for (const key of await caches.keys()) if (key !== VERSION && key !== PREFS) await caches.delete(key);
     await self.clients.claim();
   })());
 });
@@ -94,5 +99,67 @@ self.addEventListener('fetch', (event) => {
     } catch {
       return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
     }
+  })());
+});
+
+// --- syllabus update notifications ------------------------------------------------------------
+
+const TEXT = {
+  en: {
+    title: 'Syllabus updated',
+    body: '{name} has new changes. Tap to get them.',
+    unnamed: 'A syllabus you follow has new changes. Tap to get them.',
+  },
+  he: {
+    title: 'תוכנית הלימוד עודכנה',
+    body: 'יש שינויים חדשים ב־{name}. הקישו כדי לקבל אותם.',
+    unnamed: 'יש שינויים חדשים בתוכנית לימוד שאתם עוקבים אחריה. הקישו כדי לקבל אותם.',
+  },
+};
+
+async function notifyLanguage() {
+  try {
+    const hit = await (await caches.open(PREFS)).match('notify-lang');
+    const code = hit ? (await hit.text()).trim() : '';
+    return TEXT[code] ? code : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch { /* not ours */ }
+  // FCM wraps the message's data fields in `data`.
+  const d = payload.data || payload;
+  if (!d || d.kind !== 'syllabus-update' || !d.fileId) return;
+  event.waitUntil((async () => {
+    const code = await notifyLanguage();
+    const tx = TEXT[code];
+    await self.registration.showNotification(tx.title, {
+      body: d.name ? tx.body.replace('{name}', d.name) : tx.unnamed,
+      icon: 'icons/icon-192.png',
+      lang: code,
+      dir: code === 'he' ? 'rtl' : 'ltr',
+      // One per syllabus: a newer update replaces the older notification.
+      tag: `syl.${d.fileId}`,
+      data: { fileId: d.fileId },
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const fileId = event.notification.data && event.notification.data.fileId;
+  if (!fileId) return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find((w) => w.url.startsWith(self.registration.scope));
+    if (open) {
+      await open.focus();
+      open.postMessage({ type: 'syllabus-check', fileId });
+      return;
+    }
+    await self.clients.openWindow(new URL(`./#/check/${encodeURIComponent(fileId)}`, self.registration.scope).href);
   })());
 });

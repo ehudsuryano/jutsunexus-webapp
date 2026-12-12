@@ -75,6 +75,13 @@
 .subs-card .sub-row:first-of-type { border-top: 0; }
 .sub-name { display: inline-flex; align-items: center; gap: 8px; color: var(--on-bg); font-weight: 650; text-decoration: none; }
 .sub-name svg { color: var(--tertiary); flex: none; }
+.subs-card .sub-head { display: flex; align-items: center; gap: 8px; }
+.subs-card .sub-head .sub-name { flex: 1; min-width: 0; }
+.sub-bell { color: var(--on-surface-variant); flex: none; }
+.sub-bell.on { color: var(--primary); }
+.drive-letknow { display: flex; align-items: flex-start; gap: 12px; margin: 4px 0 12px; cursor: pointer; }
+.drive-letknow input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--primary); flex: none; }
+.drive-letknow span { display: grid; gap: 2px; }
 .subs-card .row { margin-top: 6px; }
 
 /* QR scanner: full screen, bars clear of the status bar and the home indicator */

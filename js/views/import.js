@@ -8,6 +8,7 @@ import { extractTechniqueToken, decodeTechniqueToken, isDirectSendLink, ANDROID_
 import { isQuotaError } from '../db.js';
 import { driveFileIdFrom, driveSource, DriveError } from '../drive.js';
 import { listSubscriptions, subscribe, checkForUpdate, unsubscribe, sourceLabel, lockedGroupIds } from '../subscriptions.js';
+import { canNotify, setNotify, pushSupported, needsInstallForPush, notifyFileId, NotifyError } from '../notify.js';
 import { driveErrorText } from './drivescreen.js';
 import { installHint } from './library.js';
 import { scanButton } from '../scan.js';
@@ -20,6 +21,28 @@ const urlErrors = () => ({
 /** A link handed to the page as ?open=… waits here until the import screen picks it up. */
 let pendingLink = null;
 export function setPendingLink(link) { pendingLink = link; }
+/** A tapped update notification: the Drive file whose syllabus to check when the list shows. */
+let pendingCheck = null;
+export function setPendingCheck(fileId) { pendingCheck = fileId; }
+
+function notifyErrorText(e) {
+  const code = e instanceof NotifyError ? e.code : 'failed';
+  if (code === 'denied') return t('notify.denied');
+  if (code === 'unsupported') return needsInstallForPush() ? t('notify.installFirst') : t('notify.unsupported');
+  return t('notify.failed');
+}
+
+/** Turns a syllabus's notifications on or off from a tap; resolves true when the change took. */
+export async function toggleNotify(sub, on, name) {
+  try {
+    await setNotify(sub, on);
+    toast(on ? t('notify.on', { name }) : t('notify.off', { name }), 3500);
+    return true;
+  } catch (e) {
+    toast(notifyErrorText(e), 6000);
+    return false;
+  }
+}
 
 export function renderImport(dest) {
   let destination = dest && dest !== 'root' ? validGroupId(dest) : null;
@@ -185,12 +208,19 @@ function subscribeBox(pkg, link, title, others) {
     msg.textContent = t('subs.subscribing');
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch { /* optional */ }
     try {
-      const { rootGroupId, result } = await subscribe(pkg, link, name.value, (done, total) => {
+      const { id, rootGroupId, result } = await subscribe(pkg, link, name.value, (done, total) => {
         bar.max = Math.max(1, total);
         bar.value = done;
         msg.textContent = t('import.savingFiles', { done, total });
       });
-      toast(t('subs.subscribedTo', { name: lib.groups.get(rootGroupId)?.name || name.value.trim() }) + ' — ' + t('import.done', { techniques: result.techniques, media: result.media }), 5000);
+      const subName = lib.groups.get(rootGroupId)?.name || name.value.trim();
+      toast(t('subs.subscribedTo', { name: subName }) + ' — ' + t('import.done', { techniques: result.techniques, media: result.media }), 5000);
+      // As the Android app does: offer notifications right away, for a Drive syllabus.
+      const sub = listSubscriptions().find((s) => s.id === id);
+      if (sub && canNotify(sub) && pushSupported() && Notification.permission !== 'denied') {
+        const yes = await confirmDialog({ title: t('notify.askTitle'), body: t('notify.askBody', { name: subName }), ok: t('notify.yes'), cancel: t('notify.no') });
+        if (yes) await toggleNotify(sub, true, subName);
+      }
       nav(routes.group(rootGroupId), { replace: true });
     } catch (e) {
       btn.disabled = false;
@@ -236,8 +266,25 @@ function subscriptionsCard() {
     };
     const rows = subs.map((sub) => {
       const g = lib.groups.get(sub.rootGroupId);
+      const subName = g ? g.name : '';
+      const bell = canNotify(sub) && (pushSupported() || needsInstallForPush())
+        ? h('button', {
+          class: `icon-btn sub-bell${sub.notify ? ' on' : ''}`, type: 'button',
+          'aria-pressed': sub.notify ? 'true' : 'false',
+          'aria-label': t(sub.notify ? 'notify.offA11y' : 'notify.onA11y', { name: subName }),
+          title: t(sub.notify ? 'notify.offA11y' : 'notify.onA11y', { name: subName }),
+          onclick: async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true;
+            if (await toggleNotify(sub, !sub.notify, subName)) draw();
+            else btn.disabled = false;
+          },
+        }, icon(sub.notify ? 'bell' : 'bellOff', 22))
+        : null;
       const row = h('div', { class: 'sub-row' },
-        h('a', { class: 'sub-name', href: `#${routes.group(sub.rootGroupId)}`, dir: 'auto' }, icon('school', 20), g ? g.name : '?'),
+        h('div', { class: 'sub-head' },
+          h('a', { class: 'sub-name', href: `#${routes.group(sub.rootGroupId)}`, dir: 'auto' }, icon('school', 20), g ? g.name : '?'),
+          bell),
         h('p', { class: 'small muted' }, t('subs.meta', {
           source: sourceLabel(sub.url),
           date: sub.packageExportedAt ? new Date(sub.packageExportedAt).toLocaleDateString(lang) : '—',
@@ -264,6 +311,19 @@ function subscriptionsCard() {
     }, t('subs.checkAll'));
     fill(box, h('div', { class: 'section-head' }, h('h2', {}, t('subs.title')), h('span', { class: 'spacer' }), subs.length > 1 ? checkAll : null),
       rows.map((r) => r.row));
+    // Opened from an update notification: check that syllabus now.
+    if (pendingCheck) {
+      const wanted = pendingCheck;
+      pendingCheck = null;
+      const hit = rows.find((r) => notifyFileId(r.sub) === wanted);
+      if (hit) {
+        setTimeout(() => {
+          if (!hit.row.isConnected) return;
+          hit.row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          checkOne(hit.sub, hit.row);
+        }, 0);
+      }
+    }
   };
   draw();
   return box;

@@ -172,6 +172,11 @@ export function signIn() {
   });
 }
 
+/** The current Drive access token, for the notification relay's ownership check; null if none. */
+export function driveToken() {
+  return isSignedIn() ? token.value : null;
+}
+
 export function signOut() {
   const t = token;
   token = null;

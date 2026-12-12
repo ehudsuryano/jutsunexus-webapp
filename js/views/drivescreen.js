@@ -2,6 +2,7 @@
  * "Send by Drive link", as in the Android app (DrivePublishScreen): upload a copy with its videos
  * to the user's own Google Drive and get a link that works with this phone off. Uploading again
  * keeps the link; Stop sharing deletes the file. Which items are shared is kept in this browser.
+ * With "Let subscribers know" on, an update also notifies the students who turned on the bell.
  */
 import { h, icon, fill, toast, confirmDialog, sheet } from '../dom.js';
 import { t } from '../i18n.js';
@@ -11,8 +12,9 @@ import { chrome, $main, routes, formatBytes } from '../ui.js';
 import { exportPackage } from '../packages.js';
 import {
   loadGoogleSignIn, signIn, signInReady, signOut, isSignedIn, driveAccount, publishPackage, deleteDriveFile,
-  driveShareLink, driveFileIdFrom, checkCanReplace, DriveError,
+  driveShareLink, driveFileIdFrom, checkCanReplace, DriveError, driveToken,
 } from '../drive.js';
+import { notifySubscribers } from '../notify.js';
 import { qrDataUrl } from './sharescreens.js';
 
 const PUBS_KEY = 'drivePublications';
@@ -41,6 +43,14 @@ function targetOf(kind, id) {
 }
 
 let account = null;
+/** "Let subscribers know": on unless the instructor turns it off (kept while the page is open). */
+let letKnow = true;
+
+function letKnowRow() {
+  return h('label', { class: 'drive-letknow' },
+    h('input', { type: 'checkbox', checked: letKnow, onchange: (e) => { letKnow = e.target.checked; } }),
+    h('span', {}, h('b', {}, t('drive.letKnow')), h('span', { class: 'small muted' }, t('drive.letKnowHint'))));
+}
 
 export async function renderDrive(kind, id) {
   const info = targetOf(kind, id);
@@ -88,7 +98,14 @@ export async function renderDrive(kind, id) {
         setStatus(sent >= all ? t('drive.almostDone') : t('drive.uploading', { sent: formatBytes(sent), total: formatBytes(all) }));
       }, busy.signal, !!replacing);
       await savePublication(key, { fileId: result.fileId, name: info.name, sizeBytes: total, publishedAt: Date.now() });
-      toast(result.linkChanged ? t('drive.newLink') : pub || replacing ? t('drive.updated') : t('drive.shared'), 5000);
+      const sameLinkUpdate = !result.linkChanged && !!(pub || replacing);
+      if (sameLinkUpdate && letKnow) {
+        setStatus(t('drive.notifying'));
+        const sent = await notifySubscribers(result.fileId, info.name, driveToken());
+        toast(sent === 'sent' ? t('drive.notified') : t('drive.notifyFailed'), 6000);
+      } else {
+        toast(result.linkChanged ? t('drive.newLink') : pub || replacing ? t('drive.updated') : t('drive.shared'), 5000);
+      }
       busy = null;
       renderDrive(kind, id);
     } catch (e) {
@@ -143,6 +160,7 @@ export async function renderDrive(kind, id) {
       h('h2', {}, t('drive.reuseTitle')),
       h('p', {}, t('drive.reuseBody')),
       input, invalid,
+      letKnowRow(),
       h('div', { class: 'dialog-actions' },
         h('button', { class: 'btn tonal', type: 'button', onclick: () => close() }, t('common.cancel')),
         go)));
@@ -191,6 +209,7 @@ export async function renderDrive(kind, id) {
         h('p', { class: 'small' }, t('drive.anyone'))),
       h('div', { class: 'card' },
         h('h2', {}, t('drive.changed')), h('p', {}, t('drive.changedBody')),
+        letKnowRow(),
         h('div', { class: 'stack' },
           h('button', { class: 'btn tonal block', type: 'button', disabled: uploading, onclick: () => upload() }, icon('upload', 20), t('drive.uploadLatest')),
           cancelBtn)),

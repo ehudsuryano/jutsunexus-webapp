@@ -5,7 +5,7 @@
  *   #/  #/g/<id>  #/t/<id>  #/t/<id>/edit  #/g/<id>/edit  #/new/t/<group|root>  #/new/g/<group|root>
  *   #/import  #/import/<group|root>  #/link/<t1.token>  #/search  #/more
  *   #/graph/<group|all>[/<technique to show>]  #/map/<technique>  #/qr/<technique>  #/youtube/<technique>  #/profile
- *   #/practice  #/ai[/<group>]  #/ai-review
+ *   #/practice  #/ai[/<group>]  #/ai-review  #/check/<Drive file id> (a tapped update notification)
  * A technique link's own fragment (#t1.…) and ?open=<package link> are accepted on arrival too.
  */
 import { load, videosToCheck, fixStoredVideoLevels } from './library.js';
@@ -18,7 +18,8 @@ import { warnAtStartup } from './diagnostics.js';
 import { renderGroup, renderSearch } from './views/library.js';
 import { renderTechnique } from './views/technique.js';
 import { renderTechniqueEditor, renderGroupEditor } from './views/editors.js';
-import { renderImport, renderLink, renderAppOnly, setPendingLink } from './views/import.js';
+import { renderImport, renderLink, renderAppOnly, setPendingLink, setPendingCheck } from './views/import.js';
+import { syncNotifications } from './notify.js';
 import { renderMore, renderProfile } from './views/more.js';
 import { renderQr, renderYouTube } from './views/sharescreens.js';
 import { renderDrive } from './views/drivescreen.js';
@@ -54,6 +55,7 @@ function route() {
     if (a === 'new' && b === 't') return renderTechniqueEditor({ inGroup: c || 'root' });
     if (a === 'new' && b === 'g') return renderGroupEditor({ inGroup: c || 'root' });
     if (a === 'import') return renderImport(b || null);
+    if (a === 'check' && b) { setPendingCheck(b); return nav('/import', { replace: true }); }
     if (a === 'link' && b) return renderLink(b);
     if (a === 'search') return renderSearch();
     if (a === 'more') return renderMore();
@@ -122,6 +124,7 @@ async function boot() {
   window.addEventListener('hashchange', route);
   route();
   registerServiceWorker();
+  syncNotifications();
   warnAtStartup((warning) => {
     const close = infoDialog(warning,
       h('div', { class: 'dialog-actions' },
@@ -148,6 +151,11 @@ function registerServiceWorker() {
       });
     });
   }).catch(() => { /* offline support is a bonus */ });
+  // A tapped update notification while the app is already open (sw.js focuses this window).
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    const d = e.data;
+    if (d && d.type === 'syllabus-check' && typeof d.fileId === 'string') nav(`/check/${encodeURIComponent(d.fileId)}`);
+  });
   // Reload only when a NEW version takes over, not when the first one starts controlling the page.
   const hadController = !!navigator.serviceWorker.controller;
   let reloading = false;
