@@ -3,6 +3,7 @@
  *
  * Routes live in the URL fragment so the static host never sees them:
  *   #/  #/g/<id>  #/t/<id>  #/t/<id>/edit  #/g/<id>/edit  #/new/t/<group|root>  #/new/g/<group|root>
+ *   #/nexus[/following|sharing]  #/send  #/drive/<group|technique|library>/<id|all>[/upload]
  *   #/import  #/import/<group|root>  #/link/<t1.token>  #/search  #/more
  *   #/graph/<group|all>[/<technique to show>]  #/map/<technique>  #/qr/<technique>  #/youtube/<technique>  #/profile
  *   #/practice  #/ai[/<group> | /t/<technique> | /m/<media> | /practice | /profile]  #/ai-review  #/check/<Drive file id> (a tapped update notification)
@@ -18,7 +19,8 @@ import { warnAtStartup } from './diagnostics.js';
 import { renderGroup, renderSearch } from './views/library.js';
 import { renderTechnique } from './views/technique.js';
 import { renderTechniqueEditor, renderGroupEditor } from './views/editors.js';
-import { renderImport, renderLink, renderAppOnly, setPendingLink, setPendingCheck } from './views/import.js';
+import { renderImport, renderLink, renderAppOnly, setPendingLink } from './views/import.js';
+import { renderNexus, renderSend, setPendingCheck } from './views/nexus.js';
 import { syncNotifications } from './notify.js';
 import { renderMore, renderProfile } from './views/more.js';
 import { renderQr, renderYouTube } from './views/sharescreens.js';
@@ -42,7 +44,7 @@ function route() {
   leaveGraph();
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   window.scrollTo(0, 0);
-  const [a, b, c] = parts;
+  const [a, b, c, d] = parts;
   try {
     // The Library tab opens the way it was last looked at: list or graph.
     if (!a) return libraryLayout() === 'GRAPH' ? renderGraph(lastGraphScope() || 'all') : renderGroup(null);
@@ -55,7 +57,9 @@ function route() {
     if (a === 'new' && b === 't') return renderTechniqueEditor({ inGroup: c || 'root' });
     if (a === 'new' && b === 'g') return renderGroupEditor({ inGroup: c || 'root' });
     if (a === 'import') return renderImport(b || null);
-    if (a === 'check' && b) { setPendingCheck(b); return nav('/import', { replace: true }); }
+    if (a === 'nexus') return renderNexus(b || null);
+    if (a === 'send') return renderSend();
+    if (a === 'check' && b) { setPendingCheck(b); return nav('/nexus', { replace: true }); }
     if (a === 'link' && b) return renderLink(b);
     if (a === 'search') return renderSearch();
     if (a === 'more') return renderMore();
@@ -64,7 +68,7 @@ function route() {
     if (a === 'ai') return renderAskAi(b || null, c || null);
     if (a === 'ai-review') return renderAiReview();
     if (a === 'qr' && b) return renderQr(b);
-    if (a === 'drive' && b) return renderDrive(b, c || null);
+    if (a === 'drive' && b) return renderDrive(b, c || null, d || null);
     if (a === 'youtube' && b) return renderYouTube(b);
     return nav('/', { replace: true });
   } catch (e) {

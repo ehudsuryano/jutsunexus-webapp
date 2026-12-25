@@ -10,6 +10,7 @@ import { layoutSwitch, setLibraryLayout } from '../graph/view.js';
 import { lockOfGroup, unsubscribe } from '../subscriptions.js';
 import { syllabusBanner } from '../ui.js';
 import { practiceOf } from '../practice.js';
+import { spiralFab } from '../spiral.js';
 
 /** Every video under a group (null = whole library), in browsing order, for "Play all". */
 export function videosUnder(groupId) {
@@ -23,15 +24,22 @@ export function playAll(groupId) {
   openPlayer(items, 0, { playlist: true });
 }
 
-export function addMenu(groupId) {
+function addActions(groupId) {
   const here = groupId || 'root';
-  menu(t('library.add'), [
-    { label: t('library.newTechnique'), icon: 'technique', onSelect: () => nav(`/new/t/${here}`) },
+  return [
     { label: t('library.newGroup'), icon: 'folder', onSelect: () => nav(`/new/g/${here}`) },
-    { label: t('library.importHere'), icon: 'download', onSelect: () => nav(`/import/${here}`) },
+    { label: t('library.newTechnique'), icon: 'technique', onSelect: () => nav(`/new/t/${here}`) },
     { label: t('ai.title'), icon: 'sparkle', onSelect: () => nav(groupId ? `/ai/${groupId}` : '/ai') },
-  ]);
+    { label: t('library.importHere'), icon: 'download', onSelect: () => nav(`/import/${here}`) },
+  ];
 }
+
+/** The same choices as a sheet, for the graph, whose bottom corner holds the zoom buttons. */
+export function addMenu(groupId) {
+  menu(t('library.add'), addActions(groupId));
+}
+
+const addFab = (groupId) => spiralFab({ rest: 'plus', openLabel: t('library.add'), closeLabel: t('nx.closeActions'), actions: addActions(groupId) });
 
 function groupMenu(g) {
   const locked = lockOfGroup(g.id);
@@ -114,12 +122,11 @@ export function renderGroup(groupId) {
     crumbs: g ? validGroupId(g.parentId) : undefined,
     crumbLeaf: g ? g.name : undefined,
     actions: [
-      locked ? null : iconButton('add', t('library.add'), () => addMenu(id)),
       isEmptyLibrary ? null : iconButton('more', t('common.more'), () => (g ? groupMenu(g) : rootMenu())),
     ],
   });
 
-  if (isEmptyLibrary) { fill($main(), welcome()); return; }
+  if (isEmptyLibrary) { fill($main(), welcome(), addFab(null)); return; }
   setLibraryLayout('LIST');
 
   const head = g && (g.description || (g.tags && g.tags.length) || g.notes)
@@ -134,11 +141,10 @@ export function renderGroup(groupId) {
   const list = groups.length || techniques.length
     ? h('div', { class: `list view-${viewMode.toLowerCase()}` }, sortItems(groups, sortOption).map(groupRow), sortItems(techniques, sortOption).map(techniqueRow))
     : h('div', { class: 'empty' },
-        h('p', {}, t('library.emptyGroup')),
-        locked ? null : h('button', { class: 'btn tonal', type: 'button', onclick: () => addMenu(id) }, icon('add', 20), t('library.add')));
+        h('p', {}, t('library.emptyGroup')));
 
   fill($main(), locked ? syllabusBanner(locked) : null, h('div', { class: 'list-top' }, layoutSwitch('LIST', id), h('span', { class: 'spacer' }),
-    iconButton('tune', t('view.options'), () => viewOptions(() => renderGroup(groupId)))), head, list, !g ? installHint() : null);
+    iconButton('tune', t('view.options'), () => viewOptions(() => renderGroup(groupId)))), head, list, !g ? installHint() : null, locked ? null : addFab(id));
 }
 
 /** Groups and techniques in the order picked in View options (groups always come first). */

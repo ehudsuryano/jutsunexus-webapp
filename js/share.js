@@ -11,7 +11,7 @@ import { exportPackage } from './packages.js';
 import { techniqueViewerLink } from './links.js';
 import { formatBytes } from './ui.js';
 
-export async function shareExport(target, includeMedia) {
+export async function shareExport(target, includeMedia, { includePractice = target.kind === 'library' } = {}) {
   const bar = h('progress', { max: 1, value: 0 });
   const status = h('p', {}, t('share.preparing'));
   let cancelled = false;
@@ -22,12 +22,12 @@ export async function shareExport(target, includeMedia) {
 
   let result;
   try {
-    // A whole-library package from here is a backup: it carries the practice log too.
+    // A whole-library package is a backup unless the caller says otherwise: it carries the practice log too.
     result = await exportPackage(target, includeMedia, (doneBytes, total) => {
       bar.max = Math.max(1, total);
       bar.value = doneBytes;
       status.textContent = t('share.progress', { done: formatBytes(doneBytes), total: formatBytes(total) });
-    }, { includePractice: target.kind === 'library' });
+    }, { includePractice });
   } catch (e) {
     close();
     if (!cancelled) infoError((e && e.message) || String(e));
@@ -68,6 +68,14 @@ function infoError(text) {
   let close;
   close = infoDialog(h('h2', {}, t('common.error')), h('p', {}, text),
     h('div', { class: 'dialog-actions' }, h('button', { class: 'btn', type: 'button', onclick: () => close() }, t('common.ok'))));
+}
+
+/** Shares (or copies) a few words with a link in them. Must run straight from a tap. */
+export async function shareText(text) {
+  if (navigator.share) {
+    try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(text); toast(t('share.linkCopied')); } catch { toast(t('share.copyFailed')); }
 }
 
 /** Shares (or copies) a text-only technique link. Must run straight from a tap. */

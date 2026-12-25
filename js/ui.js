@@ -214,7 +214,7 @@ export function isStandalone() {
 /** "Syllabus from … — read-only" above a subscribed group or technique. */
 export function syllabusBanner(sub) {
   return h('div', { class: 'card hint syllabus-banner' }, icon('school', 22),
-    h('p', {}, t('subs.banner', { source: sourceLabel(sub.url) }), ' ', h('a', { href: '#/import' }, t('subs.checkLink'))));
+    h('p', {}, t('subs.banner', { source: sourceLabel(sub.url) }), ' ', h('a', { href: '#/nexus/following' }, t('subs.checkLink'))));
 }
 
 /** Group <option>s for "put it in" pickers: never inside a syllabus (an update would wipe it). */

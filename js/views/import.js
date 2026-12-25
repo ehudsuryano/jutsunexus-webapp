@@ -7,8 +7,8 @@ import { readPackage, importPackage } from '../packages.js';
 import { extractTechniqueToken, decodeTechniqueToken, isDirectSendLink, ANDROID_APP_URL } from '../links.js';
 import { isQuotaError } from '../db.js';
 import { driveFileIdFrom, driveSource, DriveError } from '../drive.js';
-import { listSubscriptions, subscribe, checkForUpdate, unsubscribe, sourceLabel, lockedGroupIds } from '../subscriptions.js';
-import { canNotify, setNotify, pushSupported, needsInstallForPush, notifyFileId, NotifyError } from '../notify.js';
+import { listSubscriptions, subscribe, sourceLabel, lockedGroupIds } from '../subscriptions.js';
+import { canNotify, setNotify, pushSupported, needsInstallForPush, NotifyError } from '../notify.js';
 import { driveErrorText } from './drivescreen.js';
 import { installHint } from './library.js';
 import { scanButton } from '../scan.js';
@@ -21,9 +21,6 @@ const urlErrors = () => ({
 /** A link handed to the page as ?open=… waits here until the import screen picks it up. */
 let pendingLink = null;
 export function setPendingLink(link) { pendingLink = link; }
-/** A tapped update notification: the Drive file whose syllabus to check when the list shows. */
-let pendingCheck = null;
-export function setPendingCheck(fileId) { pendingCheck = fileId; }
 
 function notifyErrorText(e) {
   const code = e instanceof NotifyError ? e.code : 'failed';
@@ -47,7 +44,7 @@ export async function toggleNotify(sub, on, name) {
 export function renderImport(dest) {
   let destination = dest && dest !== 'root' ? validGroupId(dest) : null;
   if (destination && lockedGroupIds().has(destination)) destination = null;
-  chrome({ title: t('import.title'), tab: 'import', back: dest ? routes.group(destination) : null });
+  chrome({ title: t('import.title'), tab: 'nexus', back: dest ? routes.group(destination) : '/nexus' });
 
   const status = h('div');
   const showError = (msg) => fill(status, h('div', { class: 'card error-box' }, h('p', {}, msg)));
@@ -100,9 +97,11 @@ export function renderImport(dest) {
   const linkForm = h('form', { class: 'link-row', onsubmit: (e) => { e.preventDefault(); openLink(linkInput.value); } },
     linkInput, h('button', { class: 'btn', type: 'submit' }, t('import.open')));
 
-  // Drag and drop for computers.
-  const drop = h('div', { class: 'dropzone' }, pickBtn, h('p', {}, t('import.pickHint')),
+  const linkCard = h('div', { class: 'card link-card' }, h('h2', {}, t('import.linkTitle')), h('p', {}, t('import.linkBody')), linkForm,
     h('div', { class: 'scan-row' }, scanButton((text) => { linkInput.value = text; openLink(text); })));
+
+  // Drag and drop for computers.
+  const drop = h('div', { class: 'dropzone' }, pickBtn, h('p', {}, t('import.pickHint')));
   const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { stop(e); drop.classList.add('drag'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { stop(e); drop.classList.remove('drag'); }));
@@ -113,9 +112,8 @@ export function renderImport(dest) {
 
   fill($main(),
     status,
-    drop,
-    h('div', { class: 'card' }, h('h2', {}, t('import.linkTitle')), h('p', {}, t('import.linkBody')), linkForm),
-    subscriptionsCard(),
+    // From Nexus the link comes first; from a folder in the Library, the package file does.
+    dest ? [drop, linkCard] : [linkCard, drop],
     isIos() ? h('div', { class: 'card' },
       h('h2', {}, t('import.iosTitle')),
       h('ol', {}, h('li', {}, t('import.ios1')), h('li', {}, t('import.ios3')), h('li', {}, t('import.ios4'))),
@@ -246,97 +244,6 @@ function subscribeBox(pkg, link, title, others) {
     btn, bar, msg);
 }
 
-/** The "Subscribed syllabi" card: each with Check for updates and Unsubscribe; Check all. */
-function subscriptionsCard() {
-  const box = h('div', { class: 'card subs-card' });
-  const draw = () => {
-    const subs = listSubscriptions();
-    if (!subs.length) {
-      fill(box, h('h2', {}, t('subs.title')), h('p', {}, t('subs.none')), h('p', { class: 'small' }, t('subs.noneCaption')));
-      return;
-    }
-    const checkOne = async (sub, row) => {
-      const status = row.querySelector('.sub-status');
-      const btns = row.querySelectorAll('button');
-      btns.forEach((b) => { b.disabled = true; });
-      status.className = 'sub-status small muted';
-      status.textContent = t('subs.checking');
-      const name = lib.groups.get(sub.rootGroupId)?.name || '';
-      try {
-        const r = await checkForUpdate(sub, (done, total) => { status.textContent = t('import.savingFiles', { done, total }); });
-        toast(r.status === 'UP_TO_DATE' ? t('subs.upToDate', { name }) : t('subs.updated', { name }) + ' — ' + t('import.done', { techniques: r.result.techniques, media: r.result.media }), 4000);
-        draw();
-      } catch (e) {
-        btns.forEach((b) => { b.disabled = false; });
-        status.className = 'sub-status small warn';
-        status.textContent = `${t('subs.updateFailed')}: ${e instanceof DriveError ? driveErrorText(e) : ((e && e.message) || String(e))}`;
-      }
-    };
-    const rows = subs.map((sub) => {
-      const g = lib.groups.get(sub.rootGroupId);
-      const subName = g ? g.name : '';
-      const bell = canNotify(sub) && (pushSupported() || needsInstallForPush())
-        ? h('button', {
-          class: `icon-btn sub-bell${sub.notify ? ' on' : ''}`, type: 'button',
-          'aria-pressed': sub.notify ? 'true' : 'false',
-          'aria-label': t(sub.notify ? 'notify.offA11y' : 'notify.onA11y', { name: subName }),
-          title: t(sub.notify ? 'notify.offA11y' : 'notify.onA11y', { name: subName }),
-          onclick: async (e) => {
-            const btn = e.currentTarget;
-            btn.disabled = true;
-            if (await toggleNotify(sub, !sub.notify, subName)) draw();
-            else btn.disabled = false;
-          },
-        }, icon(sub.notify ? 'bell' : 'bellOff', 22))
-        : null;
-      const row = h('div', { class: 'sub-row' },
-        h('div', { class: 'sub-head' },
-          h('a', { class: 'sub-name', href: `#${routes.group(sub.rootGroupId)}`, dir: 'auto' }, icon('school', 20), g ? g.name : '?'),
-          bell),
-        h('p', { class: 'small muted' }, t('subs.meta', {
-          source: sourceLabel(sub.url),
-          date: sub.packageExportedAt ? new Date(sub.packageExportedAt).toLocaleDateString(lang) : '—',
-          when: new Date(sub.lastCheckedAt).toLocaleString(lang),
-        })),
-        h('p', { class: 'sub-status small muted' }),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn small-btn', type: 'button', onclick: () => checkOne(sub, row) }, icon('reset', 18), t('subs.check')),
-          h('button', {
-            class: 'text-btn', type: 'button',
-            onclick: async () => {
-              const ok = await confirmDialog({ title: t('subs.unsubscribeTitle', { name: g ? g.name : '' }), body: t('subs.unsubscribeBody'), ok: t('subs.unsubscribe'), cancel: t('common.cancel'), danger: true });
-              if (!ok) return;
-              await unsubscribe(sub);
-              toast(t('library.deleted'));
-              draw();
-            },
-          }, t('subs.unsubscribe'))));
-      return { sub, row };
-    });
-    const checkAll = h('button', {
-      class: 'text-btn', type: 'button',
-      onclick: async () => { for (const { sub, row } of rows) { if (row.isConnected) await checkOne(sub, row); } },
-    }, t('subs.checkAll'));
-    fill(box, h('div', { class: 'section-head' }, h('h2', {}, t('subs.title')), h('span', { class: 'spacer' }), subs.length > 1 ? checkAll : null),
-      rows.map((r) => r.row));
-    // Opened from an update notification: check that syllabus now.
-    if (pendingCheck) {
-      const wanted = pendingCheck;
-      pendingCheck = null;
-      const hit = rows.find((r) => notifyFileId(r.sub) === wanted);
-      if (hit) {
-        setTimeout(() => {
-          if (!hit.row.isConnected) return;
-          hit.row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          checkOne(hit.sub, hit.row);
-        }, 0);
-      }
-    }
-  };
-  draw();
-  return box;
-}
-
 async function estimateWarning(bytes) {
   try {
     if (!navigator.storage || !navigator.storage.estimate || !bytes) return null;
@@ -349,7 +256,7 @@ async function estimateWarning(bytes) {
 // --- technique links (#t1.…) ------------------------------------------------------------------
 
 export function renderLink(token) {
-  chrome({ title: t('link.title'), tab: 'import', back: '/import' });
+  chrome({ title: t('link.title'), tab: 'nexus', back: '/import' });
   let x;
   try {
     x = decodeTechniqueToken(token);
@@ -384,7 +291,7 @@ export function renderLink(token) {
 
 /** Pages for the app-only link kinds, if someone opens one here. */
 export function renderAppOnly(kind) {
-  chrome({ title: t('import.title'), tab: 'import' });
+  chrome({ title: t('import.title'), tab: 'nexus', back: '/nexus' });
   fill($main(), h('div', { class: 'card error-box' },
     h('p', {}, kind === 'send' ? t('import.directSend') : t('import.driveBlocked')),
     h('p', {}, h('a', { href: ANDROID_APP_URL }, t('more.androidApp')))));

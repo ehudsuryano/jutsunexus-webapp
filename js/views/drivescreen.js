@@ -28,6 +28,19 @@ async function savePublication(key, pub) {
   await setMeta(PUBS_KEY, all);
 }
 
+/**
+ * What this browser has put on the user's Drive, newest first, for the Nexus tab. `exists`: the item
+ * is still in the library; without it the link can be shared or stopped, but not updated.
+ */
+export async function listPublications() {
+  return Object.entries(await publications()).map(([key, pub]) => {
+    const [type, id = null] = key.split(':');
+    const kind = type.toLowerCase();
+    const info = targetOf(kind, id);
+    return { ...pub, kind, id, exists: !!info, name: info ? info.name : pub.name };
+  }).sort((a, b) => b.publishedAt - a.publishedAt);
+}
+
 export function driveErrorText(e) {
   if (e instanceof DriveError) {
     const known = ['notPublic', 'gone', 'offline', 'full', 'noAccess', 'cancelled', 'popup', 'busy', 'signedOut', 'notYours'];
@@ -39,7 +52,7 @@ export function driveErrorText(e) {
 function targetOf(kind, id) {
   if (kind === 'technique') { const x = lib.techniques.get(id); return x ? { target: { kind, id }, name: x.name, back: routes.technique(id) } : null; }
   if (kind === 'group') { const g = lib.groups.get(id); return g ? { target: { kind, id }, name: g.name, back: routes.group(id) } : null; }
-  return { target: { kind: 'library' }, name: t('library.title'), back: '/more' };
+  return { target: { kind: 'library' }, name: t('sd.library'), back: '/more' };
 }
 
 let account = null;
@@ -52,12 +65,17 @@ function letKnowRow() {
     h('span', {}, h('b', {}, t('drive.letKnow')), h('span', { class: 'small muted' }, t('drive.letKnowHint'))));
 }
 
-export async function renderDrive(kind, id) {
-  const info = targetOf(kind, id);
-  chrome({ title: t('drive.title'), back: info ? info.back : '/', tab: kind === 'library' ? 'more' : 'library' });
-  if (!info) { fill($main(), h('p', { class: 'empty' }, t('map.gone'))); return; }
+/** action 'upload': came for "Upload latest changes", so bring that button into view. */
+export async function renderDrive(kind, id, action = null) {
+  chrome({ title: t('drive.title'), back: '/nexus', tab: 'nexus' });
   const key = kind === 'library' ? 'LIBRARY' : `${kind.toUpperCase()}:${id}`;
+  const hash = location.hash;
   const pub = (await publications())[key] || null;
+  if (location.hash !== hash) return; // left while it was loading
+  const found = targetOf(kind, id);
+  // Deleted from the library since: its link still works, and can still be stopped here.
+  const info = found || (pub ? { target: null, name: pub.name } : null);
+  if (!info) { fill($main(), h('p', { class: 'empty' }, t('map.gone'))); return; }
 
   const status = h('div');
   const progress = h('progress', { max: 1, value: 0, hidden: true });
@@ -207,7 +225,7 @@ export async function renderDrive(kind, id) {
           h('button', { class: 'btn tonal block', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link); toast(t('share.linkCopied')); } catch { toast(t('share.copyFailed')); } } }, icon('link', 20), t('qr.copyLink'))),
         qr ? h('img', { class: 'qr-img drive-qr', src: qr, alt: t('qr.a11y', { name: info.name }) }) : null,
         h('p', { class: 'small' }, t('drive.anyone'))),
-      h('div', { class: 'card' },
+      !found ? null : h('div', { class: 'card drive-changed' },
         h('h2', {}, t('drive.changed')), h('p', {}, t('drive.changedBody')),
         letKnowRow(),
         h('div', { class: 'stack' },
@@ -222,4 +240,6 @@ export async function renderDrive(kind, id) {
   fill($main(), body, accountLine);
   draw();
   drawAccount();
+  // Not started by itself: Google's sign-in window opens only straight from a tap on this page.
+  if (action === 'upload') body.querySelector('.drive-changed')?.scrollIntoView({ block: 'center' });
 }

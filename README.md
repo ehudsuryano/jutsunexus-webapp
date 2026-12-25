@@ -16,7 +16,7 @@ uploaded. Separate from `jutsunexus-viewer`, which stays a read-only viewer.
 - Share/backup: packages in the app's own format v1 (open in the Android app), with or without
   media; text-only technique links (same format as the app and viewer).
 - Offline: a service worker caches the app; installable to the Home Screen.
-- Syllabus update notifications (1.8.0): a bell per Drive syllabus on the Import tab (web push via
+- Syllabus update notifications (1.8.0): a bell per Drive syllabus on the Nexus tab (web push via
   Firebase Cloud Messaging; on iPhone only when installed to the Home Screen), and "Let subscribers
   know" on the Drive screen. Topics are joined through the stateless relay `nexus-notify`
   (Cloudflare Worker, repo `Desktop\Projects\nexus-notify`); sw.js shows the notification.

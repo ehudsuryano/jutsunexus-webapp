@@ -71,18 +71,11 @@
 .subscribe-box { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--outline-variant); }
 .subscribe-box h3 { font-size: 15px; margin-bottom: 4px; }
 .subscribe-box .btn { margin-top: 10px; }
-.subs-card .sub-row { padding: 10px 0; border-top: 1px solid var(--outline-variant); }
-.subs-card .sub-row:first-of-type { border-top: 0; }
-.sub-name { display: inline-flex; align-items: center; gap: 8px; color: var(--on-bg); font-weight: 650; text-decoration: none; }
-.sub-name svg { color: var(--tertiary); flex: none; }
-.subs-card .sub-head { display: flex; align-items: center; gap: 8px; }
-.subs-card .sub-head .sub-name { flex: 1; min-width: 0; }
 .sub-bell { color: var(--on-surface-variant); flex: none; }
 .sub-bell.on { color: var(--primary); }
 .drive-letknow { display: flex; align-items: flex-start; gap: 12px; margin: 4px 0 12px; cursor: pointer; }
 .drive-letknow input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--primary); flex: none; }
 .drive-letknow span { display: grid; gap: 2px; }
-.subs-card .row { margin-top: 6px; }
 
 /* QR scanner: full screen, bars clear of the status bar and the home indicator */
 .scan-row { margin-top: 14px; }
@@ -177,3 +170,80 @@
 .float-save.more .float-more { visibility: visible; }
 .float-save-end { height: 1px; }
 #main:has(.float-save) { padding-bottom: calc(var(--tabbar-h) + var(--sab) + 100px); }
+
+/* Nexus and Send (1.9.0), as in the Android app */
+.nx-tabs { display: grid; grid-template-columns: 1fr 1fr; margin: -12px calc(-16px - var(--sar)) 0 calc(-16px - var(--sal)); border-bottom: 1px solid var(--outline-variant); }
+.nx-tabs button { position: relative; min-height: 48px; border: 0; background: transparent; color: var(--on-surface-variant); font-weight: 600; font-size: 14px; cursor: pointer; }
+.nx-tabs button[aria-selected="true"] { color: var(--primary); }
+.nx-tabs button[aria-selected="true"]::after { content: ''; position: absolute; bottom: -1px; left: 50%; width: 80px; height: 3px; margin-left: -40px; border-radius: 2px; background: var(--primary); }
+.nx-tabs button:focus-visible { outline: 2px solid var(--primary); outline-offset: -4px; }
+.nx-list { display: grid; gap: 12px; padding-top: 16px; }
+.nx-card { width: 100%; border: 1px solid var(--outline-variant); border-radius: 18px; background: var(--surface-low); color: var(--on-bg); }
+.nx-top { display: flex; align-items: flex-start; padding: 14px 16px 12px; padding-inline-end: 8px; }
+.nx-text { flex: 1; min-width: 0; display: grid; gap: 2px; text-align: start; }
+.nx-text b { font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nx-text > span:not(.sd-name):not(.muted) { color: var(--on-surface-variant); font-size: 14px; }
+.nx-text small { color: var(--on-surface-variant); font-size: 12px; }
+html[dir="rtl"] :is(.nx-text b, .sd-name, .nx-text small)[dir="auto"] { text-align: right; }
+html[dir="ltr"] :is(.nx-text b, .sd-name, .nx-text small)[dir="auto"] { text-align: left; }
+.nx-progress { padding: 0 16px 12px; text-align: center; color: var(--on-surface-variant); }
+.nx-progress progress { margin-top: 0; }
+.nx-error { margin: 0; padding: 0 16px 12px; }
+.nx-actions { display: flex; margin: 0 8px; border-top: 1px solid var(--outline-variant); }
+.nx-actions button { flex: 2; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px; border: 0; border-radius: 12px; background: transparent; color: var(--on-bg); font-weight: 600; font-size: 14px; text-align: start; cursor: pointer; }
+.nx-actions button.wide { flex: 3; }
+.nx-actions button svg { flex: none; }
+.nx-actions button:disabled { opacity: .4; cursor: default; }
+.nx-share { display: flex; align-items: center; padding-inline-end: 8px; }
+.nx-share-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 16px 0; padding-inline-start: 16px; color: inherit; text-decoration: none; border-radius: 18px; }
+.nx-tile { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--surface-high); }
+.nx-empty { display: grid; justify-items: center; padding: 24px 24px 0; text-align: center; }
+.nx-empty > svg { color: var(--primary); }
+.nx-empty h2 { margin-top: 20px; font-size: 16px; font-weight: 600; }
+.nx-empty p { margin: 6px 0 20px; max-width: 420px; color: var(--on-surface-variant); }
+.nx-help h3 { margin-top: 14px; font-size: 14px; }
+.nx-help h3 + p { margin-top: 2px; }
+@media (hover: hover) { .nx-actions button:not(:disabled):hover, .sd-row:hover { background: var(--surface-high); } .nx-share:hover, .sd-way:not(:disabled):hover { background: var(--surface); } }
+
+.send { display: grid; gap: 12px; }
+.send h2 { font-size: 14px; font-weight: 600; color: var(--on-surface-variant); }
+.send .sd-what + h2 { margin-top: 8px; }
+.sd-what { padding: 8px; }
+.sd-radio { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 8px; font-size: 16px; cursor: pointer; }
+.sd-radio input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); }
+.sd-choice { display: flex; align-items: center; gap: 8px; width: calc(100% - 16px); min-height: 52px; margin: 8px; padding: 8px 12px; border: 1px solid var(--outline); border-radius: 12px; background: transparent; cursor: pointer; }
+.sd-choice svg, .sd-way svg:last-child { flex: none; color: var(--on-surface-variant); }
+.sd-name { font-size: 16px; overflow-wrap: anywhere; }
+.sd-none { margin: 0; padding: 8px; color: var(--on-surface-variant); }
+.sd-way { display: flex; align-items: center; gap: 14px; padding: 16px; cursor: pointer; }
+.sd-way svg:first-child { flex: none; color: var(--primary); }
+.sd-way:disabled { opacity: .4; cursor: default; }
+.sd-list { max-height: 50vh; overflow-y: auto; margin-top: 8px; }
+.sd-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 6px 8px; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
+.sd-row svg { flex: none; color: var(--primary); }
+
+/* The floating button whose emblem unwinds (js/spiral.js). In front of the bars, like its scrim. */
+.spiral-fab { --fab-bottom: calc(var(--tabbar-h) + var(--sab)); }
+.fab-scrim { position: fixed; z-index: 11; inset: 0 0 var(--fab-bottom); background: rgba(14, 15, 17, .6); opacity: 0; pointer-events: none; transition: opacity .16s; }
+.fab-main { position: fixed; z-index: 12; inset-inline-end: calc(16px + var(--sar)); bottom: calc(var(--fab-bottom) + 16px); width: 56px; height: 56px; padding: 0; border: 0; border-radius: 16px; background: var(--primary); color: var(--on-primary); cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .4); transition: background-color .16s; }
+.spiral-fab.emblem .fab-main { background: var(--bg); box-shadow: inset 0 0 0 1px var(--primary), 0 4px 14px rgba(0, 0, 0, .4); }
+.spiral-fab.emblem.open .fab-main { background: var(--primary); }
+.fab-main:focus-visible { outline: 2px solid var(--on-bg); outline-offset: 2px; }
+.fab-layer { position: absolute; inset: 0; display: grid; place-items: center; }
+.fab-layer img { display: block; }
+.fab-close { opacity: 0; transform: rotate(-45deg); transition: opacity .16s, transform .16s; }
+.fab-strands { position: fixed; z-index: 13; inset-inline-end: var(--sar); bottom: var(--fab-bottom); pointer-events: none; }
+.fab-strands canvas { display: block; }
+.fab-actions { position: fixed; z-index: 14; inset-inline: calc(16px + var(--sal)) calc(16px + var(--sar)); bottom: calc(var(--fab-bottom) + 84px); display: grid; justify-items: end; gap: 10px; pointer-events: none; }
+.fab-pill { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 12px 16px; border: 1px solid var(--outline); border-radius: 16px; background: var(--surface-high); color: var(--on-bg); font-weight: 600; font-size: 14px; text-align: start; cursor: pointer; opacity: 0; transform: translateY(12px); transition: opacity .16s, transform .16s; }
+.fab-pill svg { flex: none; }
+.fab-pill:hover { background: var(--surface-highest); }
+.spiral-fab.open :is(.fab-scrim, .fab-close, .fab-pill) { opacity: 1; transform: none; }
+.spiral-fab.open :is(.fab-scrim, .fab-pill) { pointer-events: auto; }
+#main:has(.spiral-fab) { padding-bottom: calc(var(--fab-bottom, var(--tabbar-h) + var(--sab)) + 104px); }
+
+/* The launch: a cover in the app's background colour (js/launch.js). Goes by itself if scripts fail. */
+.launch { position: fixed; inset: 0; z-index: 90; background: var(--bg); pointer-events: none; transition: opacity .22s; animation: launch-safety 0s 4s forwards; }
+.launch.done { opacity: 0; }
+@keyframes launch-safety { to { visibility: hidden; } }
+.card + .dropzone { margin-top: 12px; }

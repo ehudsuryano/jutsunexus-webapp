@@ -8,7 +8,7 @@
  * Also shows syllabus update notifications (web push through Firebase Cloud Messaging; see
  * js/notify.js), in the language the page last stored in the PREFS cache.
  */
-const VERSION = 'jn-web-1.8.2';
+const VERSION = 'jn-web-1.9.0';
 const PREFS = 'jn-prefs';
 const FILES = [
   './',
@@ -21,6 +21,8 @@ const FILES = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
+  'icons/emblem-large.webp',
+  'icons/emblem-small.webp',
   'vendor/pako.min.js',
   'vendor/qrcode.js',
   'vendor/jsQR.js',
@@ -34,6 +36,9 @@ const FILES = [
   'js/views/drivescreen.js',
   'js/views/sharescreens.js',
   'js/app.js',
+  'js/launch.js',
+  'js/spiral.js',
+  'js/views/nexus.js',
   'js/db.js',
   'js/diagnostics.js',
   'js/avcfix.js',
@@ -132,6 +137,13 @@ self.addEventListener('push', (event) => {
   try { payload = event.data ? event.data.json() : {}; } catch { /* not ours */ }
   // FCM wraps the message's data fields in `data`.
   const d = payload.data || payload;
+  // The instructor's own words, with no update behind them: shown as written.
+  if (d && d.kind === 'syllabus-message' && d.text) {
+    event.waitUntil(self.registration.showNotification(d.name || 'JutsuNexus', {
+      body: d.text, icon: 'icons/icon-192.png', dir: 'auto', data: { message: true },
+    }));
+    return;
+  }
   if (!d || d.kind !== 'syllabus-update' || !d.fileId) return;
   event.waitUntil((async () => {
     const code = await notifyLanguage();
@@ -150,16 +162,16 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const fileId = event.notification.data && event.notification.data.fileId;
-  if (!fileId) return;
+  const { fileId, message } = event.notification.data || {};
+  if (!fileId && !message) return;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const open = windows.find((w) => w.url.startsWith(self.registration.scope));
     if (open) {
       await open.focus();
-      open.postMessage({ type: 'syllabus-check', fileId });
+      if (fileId) open.postMessage({ type: 'syllabus-check', fileId });
       return;
     }
-    await self.clients.openWindow(new URL(`./#/check/${encodeURIComponent(fileId)}`, self.registration.scope).href);
+    await self.clients.openWindow(new URL(fileId ? `./#/check/${encodeURIComponent(fileId)}` : './', self.registration.scope).href);
   })());
 });
