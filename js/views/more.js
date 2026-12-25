@@ -9,7 +9,7 @@ import { forgetAll } from '../media.js';
 import { chrome, $main, formatBytes, nav, goBack } from '../ui.js';
 import { shareExport } from '../share.js';
 import { installHint } from './library.js';
-import { ANDROID_APP_URL } from '../links.js';
+import { ANDROID_APP_URL, TIP_URL } from '../links.js';
 import { APP_VERSION } from '../packages.js';
 import { storageHealth, healthWarning, diagnosticsReport, videoTest } from '../diagnostics.js';
 
@@ -88,6 +88,10 @@ export function renderMore() {
       h('h2', {}, t('more.androidTitle')),
       h('p', {}, t('more.androidBody')),
       h('p', {}, h('a', { href: ANDROID_APP_URL, target: '_blank', rel: 'noopener' }, t('more.androidApp')))),
+    h('div', { class: 'card' },
+      h('h2', {}, t('more.supportTitle')),
+      h('p', {}, t('more.supportBody')),
+      h('a', { class: 'btn tonal block', href: TIP_URL, target: '_blank', rel: 'noopener noreferrer' }, t('more.supportButton'))),
     h('div', { class: 'card' },
       h('h2', {}, t('more.privacyTitle')),
       h('p', {}, t('more.privacyBody')),

@@ -9,6 +9,8 @@ import { DIFFICULTIES, CLASSIFICATIONS } from './library.js';
 /** Every technique link ever shared embeds this address; links made here use it too. */
 export const VIEWER_URL = 'https://ehudsuryano.github.io/jutsunexus-viewer/';
 export const ANDROID_APP_URL = 'https://ehudsuryano.github.io/jutsunexus-app/';
+/** Voluntary tips (More tab). Nothing in the app depends on them. */
+export const TIP_URL = 'https://paypal.me/ehudsuryano';
 const PREFIX = 't1.';
 
 function toBase64Url(bytes) {
