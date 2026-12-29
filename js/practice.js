@@ -1,7 +1,8 @@
 /**
  * The practice log (as in the Android app 1.10.0): one entry per time a technique was practiced,
  * with optional reps, a 1–5 rating and a note. Rows live in the `practice` store (library.js
- * holds them in `lib.practice`). `sets` is kept for the shape the apps share (FitnessNexus logs
+ * holds them in `lib.practice`). Since 1.10.0 (Android 1.14.0) an entry can also be a session taught
+ * or trained, or a day's note: `kind` says which, and it needs no technique. `sets` is kept for the shape the apps share (FitnessNexus logs
  * sets); this app never fills it, and keeps whatever a backup brought.
  */
 import { lib, commit, uuid } from './library.js';
@@ -9,6 +10,10 @@ import { t, tn, lang } from './i18n.js';
 
 export const MAX_REPS = 100000;
 export const PRACTICE_NOTE_MAX = 2000;
+export const SESSION_NOTE_MAX = 10000;
+export const SESSION_TITLE_MAX = 120;
+/** Entries that belong to no technique; `techniqueName` holds their title, which may be empty. */
+export const SESSION_KINDS = ['TAUGHT', 'TRAINED', 'NOTE'];
 const DAY_MS = 86_400_000;
 const SET_KINDS = ['WARMUP', 'NORMAL', 'DROP', 'FAILURE'];
 
@@ -83,6 +88,34 @@ export function practicedWhen(ms) {
   return formatDate(ms);
 }
 
+/** "18:30" for the time field. */
+export function timeText(ms) {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** `dayMs`'s day at the time in "18:30" or "18", or null when that is not a time. */
+export function atTime(dayMs, text) {
+  const m = /^(\d{1,2})(?::(\d{2}))?$/.exec(String(text).trim());
+  if (!m) return null;
+  const hours = Number(m[1]);
+  const minutes = Number(m[2] ?? 0);
+  if (hours > 23 || minutes > 59) return null;
+  const d = new Date(dayMs);
+  d.setHours(hours, minutes, 0, 0);
+  return d.getTime();
+}
+
+/** The day in a dayKey at the current time of day; now for no day, a bad one or a future one. */
+export function dayAtNow(key) {
+  const now = Date.now();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key || '');
+  if (!m) return now;
+  const d = new Date(now);
+  d.setFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.getTime() > now ? now : d.getTime();
+}
+
 // --- values -------------------------------------------------------------------------------------
 
 export function clampRating(value) {
@@ -110,7 +143,16 @@ export function decodeSets(list) {
   }));
 }
 
-const cleanNote = (note) => String(note || '').trim().slice(0, PRACTICE_NOTE_MAX);
+const cleanNote = (note, max = PRACTICE_NOTE_MAX) => String(note || '').trim().slice(0, max);
+
+/** Anything unknown (a row or a backup from before sessions has no kind) is a technique's entry. */
+export const decodeKind = (value) => (SESSION_KINDS.includes(value) ? value : 'TECHNIQUE');
+export const kindOf = (e) => decodeKind(e.kind);
+
+export function sessionKindLabel(kind) {
+  if (kind === 'TAUGHT') return t('practice.kindTaught');
+  return kind === 'TRAINED' ? t('practice.kindTrained') : t('practice.kindNote');
+}
 
 // --- queries ------------------------------------------------------------------------------------
 
@@ -137,8 +179,27 @@ export function practiceOf(techniqueId) {
   return { count, last };
 }
 
-/** The name an entry shows: the technique's current name, or the saved one once it's deleted. */
+/**
+ * The latest distinct titles of `kind`'s sessions, with the time each was last at: one tap fills
+ * both in. Expects entries newest first.
+ */
+export function recentSessionTitles(entries, kind, max = 6) {
+  const out = new Map();
+  for (const e of entries) {
+    if (e.kind !== kind || !e.techniqueName) continue;
+    const key = e.techniqueName.toLowerCase();
+    if (!out.has(key)) out.set(key, { title: e.techniqueName, practicedAt: e.practicedAt });
+    if (out.size >= max) break;
+  }
+  return [...out.values()];
+}
+
+/**
+ * The name an entry shows: the technique's current name, or the saved one once it's deleted. A
+ * session shows its title, or its kind when it has none.
+ */
 export function entryName(e) {
+  if (kindOf(e) !== 'TECHNIQUE') return e.techniqueName || sessionKindLabel(e.kind);
   const x = e.techniqueId ? lib.techniques.get(e.techniqueId) : null;
   return x ? x.name : t('practice.deletedTechnique', { name: e.techniqueName || '?' });
 }
@@ -168,6 +229,25 @@ export async function updatePractice(id, draft) {
   });
 }
 
+const cleanSession = (draft) => ({
+  kind: draft.kind, techniqueName: String(draft.title || '').trim().slice(0, SESSION_TITLE_MAX),
+  practicedAt: draft.practicedAt, note: cleanNote(draft.note, SESSION_NOTE_MAX),
+});
+
+/** A session or a day's note. draft: { kind, title, practicedAt, note }. Resolves the new entry's id. */
+export async function logSession(draft) {
+  const row = {
+    id: uuid(), techniqueId: null, ...cleanSession(draft), reps: null, rating: null, sets: [], sessionId: null, createdAt: Date.now(),
+  };
+  await commit({ practice: [row] });
+  return row.id;
+}
+
+export async function updateSession(id, draft) {
+  const e = lib.practice.get(id);
+  if (e) await commit({ practice: [{ ...e, ...cleanSession(draft) }] });
+}
+
 export async function deletePractice(id) {
   await commit({ delPractice: [id] });
 }
@@ -179,6 +259,7 @@ export function practiceDtos() {
     reps: e.reps, rating: e.rating, note: e.note,
     ...(e.sets && e.sets.length ? { sets: e.sets } : {}),
     sessionId: e.sessionId ?? null,
+    ...(kindOf(e) !== 'TECHNIQUE' ? { kind: e.kind } : {}),
   }));
 }
 
@@ -188,14 +269,15 @@ export function rowsFromDtos(dtos, techniqueIdMap, techniqueNames) {
   return (Array.isArray(dtos) ? dtos : [])
     .filter((p) => p && typeof p.practicedAt === 'number' && Number.isFinite(p.practicedAt))
     .map((p) => {
+      const kind = decodeKind(p.kind);
       const techniqueId = p.techniqueId != null ? techniqueIdMap.get(p.techniqueId) ?? null : null;
       return {
-        id: uuid(), techniqueId,
+        id: uuid(), kind, techniqueId,
         techniqueName: (techniqueId && techniqueNames.get(techniqueId)) || (typeof p.techniqueName === 'string' ? p.techniqueName : ''),
         practicedAt: p.practicedAt,
         reps: typeof p.reps === 'number' && Number.isFinite(p.reps) && p.reps > 0 ? Math.min(Math.round(p.reps), MAX_REPS) : null,
         rating: clampRating(p.rating),
-        note: typeof p.note === 'string' ? p.note.slice(0, PRACTICE_NOTE_MAX) : '',
+        note: typeof p.note === 'string' ? cleanNote(p.note, kind === 'TECHNIQUE' ? PRACTICE_NOTE_MAX : SESSION_NOTE_MAX) : '',
         sets: decodeSets(p.sets),
         sessionId: typeof p.sessionId === 'string' ? p.sessionId : null,
         createdAt: now,

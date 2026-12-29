@@ -18,6 +18,9 @@ export function trackRoute() {
   else if (stack[stack.length - 1] !== cur) stack.push(cur);
 }
 
+/** The screen Back goes to, or undefined. */
+export const previousHash = () => stack[stack.length - 2];
+
 export function nav(path, { replace = false } = {}) {
   const hash = path.startsWith('#') ? path : `#${path}`;
   if (replace) {
@@ -36,6 +39,17 @@ export function goBack(fallback) {
   if (stack.length > 1) history.back();
   else nav(fallback || '/', { replace: true });
 }
+
+let leaveGuard = null;
+
+/**
+ * A screen with text that would be lost: { hash, isDirty() }. While it is set, the router asks
+ * before leaving that screen with unsaved changes. The screen clears it (null) when it saves.
+ */
+export function setLeaveGuard(guard) { leaveGuard = guard; }
+export const getLeaveGuard = () => leaveGuard;
+
+window.addEventListener('beforeunload', (e) => { if (leaveGuard && leaveGuard.isDirty()) e.preventDefault(); });
 
 export const routes = {
   group: (id) => (id ? `/g/${id}` : '/'),

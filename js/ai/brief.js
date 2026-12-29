@@ -8,7 +8,7 @@
  * preference is left out. Keep this list in step with the actions plan.js understands.
  */
 import { lang } from '../i18n.js';
-import { dayKey } from '../practice.js';
+import { dayKey, kindOf, timeText } from '../practice.js';
 import { clock, groupPathOf, techniquePathOf } from './world.js';
 
 const ACTIONS = `Actions (fields with ? are optional; leave out anything that isn't changing):
@@ -26,6 +26,7 @@ const ACTIONS = `Actions (fields with ? are optional; leave out anything that is
 - log_practice: technique, date (YYYY-MM-DD, "today" or "yesterday"), reps?, rating? (1-5), note?
 - edit_practice: technique, date (finds that day's entry), then any of: reps, rating, note, new_date
 - delete_practice: technique, date
+- log_session: kind ("taught", "trained" or "note"), title? (such as the class: "Teenagers"), date, time? ("18:30"), note (what was done, in full). For a whole session or a remark about a day; it needs no technique from my library, so never create techniques for it. Two classes on one day are two log_session actions. Changing or deleting a session is done in the app.
 - file_clips: clips (ids from my capture inbox, or "all"), technique (where they go; it can be one you create earlier in the block). Moves the videos out of the inbox onto the technique.
 - delete_clips: clips (inbox ids, or "all")
 - move_media: technique, media (numbers from that technique's media list, or "all"), to (another technique; it can be one created earlier in the block)
@@ -160,6 +161,11 @@ function buildSummary(world, full) {
   out.push('', `Practice log, last ${PRACTICE_DAYS} days (${recent.length} entries shown):`);
   if (recent.length === 0) out.push('- (none)');
   for (const e of recent) {
+    const kind = kindOf(e);
+    if (kind !== 'TECHNIQUE') {
+      out.push(`- ${dayKey(e.practicedAt)} ${timeText(e.practicedAt)} [${kind === 'NOTE' ? 'note' : `session ${kind.toLowerCase()}`}] ${e.techniqueName}: "${oneLine(e.note, 300)}"`);
+      continue;
+    }
     const name = (e.techniqueId && world.techniqueById(e.techniqueId)?.name) || e.techniqueName;
     const bits = [e.reps != null ? `${e.reps} reps` : '', e.rating != null ? `rating ${e.rating}` : '', e.note ? `"${oneLine(e.note, 120)}"` : '']
       .filter(Boolean)

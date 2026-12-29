@@ -3,14 +3,14 @@
  * calendar and the entries), the technique's Practice section, the log dialog and the technique
  * picker. Data and date helpers are in practice.js.
  */
-import { h, icon, iconButton, sheet, fill, toast, confirmDialog } from '../dom.js';
+import { h, icon, iconButton, sheet, menu, fill, toast, confirmDialog } from '../dom.js';
 import { t, tn, lang } from '../i18n.js';
 import { lib, byName, ancestry } from '../library.js';
 import { chrome, $main, nav } from '../ui.js';
 import { followTyping } from './editors.js';
 import {
   allEntries, entriesFor, practiceOf, entryName, logPractice, updatePractice, deletePractice,
-  dayKey, dayLabel, practicedWhen, formatTime, shiftDays, startOfDay, startOfWeek, currentStreak, parseCount,
+  kindOf, sessionKindLabel, dayAtNow, dayKey, dayLabel, practicedWhen, formatTime, shiftDays, startOfDay, startOfWeek, currentStreak, parseCount,
 } from '../practice.js';
 
 // --- pieces ---------------------------------------------------------------------------------------
@@ -45,17 +45,30 @@ export function entryRow(e, { showName = true, onClick } = {}) {
     e.rating != null ? ratingStars(e.rating) : null);
 }
 
+const SESSION_ICONS = { TAUGHT: 'school', TRAINED: 'person', NOTE: 'editNote' };
+
+/** A session or note in the Practice tab. Its text is the point, so more of it shows. */
+function sessionRow(e) {
+  const label = sessionKindLabel(e.kind);
+  return h('button', { class: 'item entry session', type: 'button', onclick: () => nav(`/session/${encodeURIComponent(e.id)}`) },
+    h('span', { class: 'session-icon' }, icon(SESSION_ICONS[e.kind], 20)),
+    h('span', { class: 'item-body' },
+      h('span', { class: 'item-title', dir: 'auto' }, entryName(e)),
+      h('span', { class: 'item-meta' }, [e.techniqueName ? label : null, formatTime(e.practicedAt)].filter(Boolean).join(' • ')),
+      e.note ? h('span', { class: 'entry-note prose', dir: 'auto' }, e.note) : null));
+}
+
 // --- log dialog -------------------------------------------------------------------------------------
 
 /**
- * Log or edit an entry. `technique` for a new one, `entry` to edit. Resolves true when something
+ * Log or edit an entry. `technique` for a new one (on `at`, now by default), `entry` to edit. Resolves true when something
  * was saved or deleted.
  */
-export function openLogDialog({ technique = null, entry = null, showOpen = false } = {}) {
+export function openLogDialog({ technique = null, entry = null, at: startAt = Date.now(), showOpen = false } = {}) {
   return new Promise((resolve) => {
     const x = technique || (entry && entry.techniqueId ? lib.techniques.get(entry.techniqueId) : null);
     const name = entry ? entryName(entry) : x.name;
-    let at = entry ? entry.practicedAt : Date.now();
+    let at = entry ? entry.practicedAt : startAt;
     let rating = entry ? entry.rating : null;
     let changed = false;
     let close;
@@ -156,10 +169,10 @@ export function pickTechnique() {
   });
 }
 
-export async function logForPickedTechnique(rerender) {
+async function logForPickedTechnique(rerender, at) {
   const x = await pickTechnique();
   if (!x) return;
-  if (await openLogDialog({ technique: x }) && rerender) rerender();
+  if (await openLogDialog({ technique: x, at }) && rerender) rerender();
 }
 
 // --- the technique's Practice section ---------------------------------------------------------------
@@ -183,6 +196,7 @@ export function practiceSection(x, rerender) {
 // --- the Practice tab -------------------------------------------------------------------------------
 
 let month = null; // first day of the month shown, local time
+let selectedDay = null; // dayKey of the day tapped in the calendar: the list shows it, and new entries go on it
 
 function monthStart(ms) {
   const d = new Date(ms);
@@ -203,24 +217,31 @@ function stat(iconName, value, label) {
 
 export function renderPractice() {
   const rerender = () => renderPractice();
-  chrome({ title: t('practice.tabPractice'), tab: 'practice', actions: [iconButton('sparkle', t('ai.title'), () => nav('/ai/practice')), iconButton('add', t('practice.logPractice'), () => logForPickedTechnique(rerender))] });
+  const entryDay = selectedDay ? dayAtNow(selectedDay) : Date.now();
+  const add = () => menu(selectedDay ? t('practice.addToDay', { day: dayLabel(entryDay) }) : t('practice.addEntry'), [
+    { label: t('practice.sessionOrNote'), icon: 'editNote', onSelect: () => nav(`/session/new${selectedDay ? `/${selectedDay}` : ''}`) },
+    { label: t('practice.techniqueFromLibrary'), icon: 'event', onSelect: () => logForPickedTechnique(rerender, selectedDay ? entryDay : undefined) },
+  ]);
+  chrome({ title: t('practice.tabPractice'), tab: 'practice', actions: [iconButton('sparkle', t('ai.title'), () => nav('/ai/practice'))] });
   const entries = allEntries();
   const now = Date.now();
   if (month == null) month = monthStart(now);
 
   const days = new Set(entries.map((e) => dayKey(e.practicedAt)));
   const weekStart = startOfWeek(now);
-  const thisWeek = new Set(entries.filter((e) => e.practicedAt >= weekStart).map((e) => dayKey(e.practicedAt))).size;
+  // A note on its own (a rest day, an injury) isn't training, so it doesn't count toward these.
+  const trained = entries.filter((e) => kindOf(e) !== 'NOTE');
+  const thisWeek = new Set(trained.filter((e) => e.practicedAt >= weekStart).map((e) => dayKey(e.practicedAt))).size;
   const stats = h('div', { class: 'stats' },
-    stat('fire', currentStreak(entries, now), t('practice.dayStreak')),
+    stat('fire', currentStreak(trained, now), t('practice.dayStreak')),
     stat('event', thisWeek, t('practice.daysThisWeek')),
     stat('checkCircle', entries.length, t('practice.totalEntries')));
 
   const isThisMonth = month === monthStart(now);
   const nav_ = h('div', { class: 'month-nav' },
-    iconButton('prev', t('practice.previousMonth'), () => { month = addMonths(month, -1); rerender(); }),
+    iconButton('prev', t('practice.previousMonth'), () => { month = addMonths(month, -1); selectedDay = null; rerender(); }),
     h('b', {}, monthTitle.format(month)),
-    iconButton('next', t('practice.nextMonth'), () => { month = addMonths(month, 1); rerender(); }));
+    iconButton('next', t('practice.nextMonth'), () => { month = addMonths(month, 1); selectedDay = null; rerender(); }));
   nav_.lastChild.disabled = isThisMonth;
 
   // Month grid: weeks start on Sunday, as startOfWeek does.
@@ -233,21 +254,24 @@ export function renderPractice() {
   for (let d = 1; d <= daysInMonth; d++) {
     const ms = new Date(first.getFullYear(), first.getMonth(), d).getTime();
     const key = dayKey(ms);
-    const has = days.has(key);
-    cells.push(has
-      ? h('a', { class: `cal-day on${key === todayKey ? ' today' : ''}`, href: `#/practice`, onclick: (e) => { e.preventDefault(); document.getElementById(`day-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, String(d))
-      : h('span', { class: `cal-day${key === todayKey ? ' today' : ''}` }, String(d)));
+    const selected = key === selectedDay;
+    cells.push(h('button', {
+      class: `cal-day${days.has(key) ? ' on' : ''}${key === todayKey ? ' today' : ''}${selected ? ' selected' : ''}`,
+      type: 'button', disabled: key > todayKey, 'aria-pressed': String(selected), 'aria-label': dayLabel(ms),
+      onclick: () => { selectedDay = selected ? null : key; rerender(); },
+    }, String(d)));
   }
   const calendar = h('div', { class: 'card calendar' }, nav_, h('div', { class: 'cal-grid' }, cells));
 
-  const inMonth = entries.filter((e) => e.practicedAt >= month && e.practicedAt < addMonths(month, 1));
+  const inMonth = entries.filter((e) => e.practicedAt >= month && e.practicedAt < addMonths(month, 1)
+    && (!selectedDay || dayKey(e.practicedAt) === selectedDay));
   let body;
-  if (!entries.length) {
+  if (!entries.length && !selectedDay) {
     body = h('div', { class: 'empty' },
       h('h2', {}, t('practice.emptyTitle')),
       h('p', { class: 'muted' }, t('practice.emptyCaption')));
   } else if (!inMonth.length) {
-    body = h('p', { class: 'empty small' }, t('practice.nothingThisMonth'));
+    body = h('p', { class: 'empty small' }, selectedDay ? t('practice.nothingThisDay', { day: dayLabel(entryDay) }) : t('practice.nothingThisMonth'));
   } else {
     const byDay = new Map();
     for (const e of inMonth) {
@@ -257,9 +281,10 @@ export function renderPractice() {
     }
     body = [...byDay.entries()].map(([key, list]) => h('section', { class: 'section day-section', id: `day-${key}` },
       h('h2', {}, dayLabel(list[0].practicedAt)),
-      h('div', { class: 'list' }, list.map((e) => entryRow(e, { onClick: async () => { if (await openLogDialog({ entry: e, showOpen: true })) rerender(); } })))));
+      h('div', { class: 'list' }, list.map((e) => (kindOf(e) !== 'TECHNIQUE' ? sessionRow(e) : entryRow(e, { onClick: async () => { if (await openLogDialog({ entry: e, showOpen: true })) rerender(); } }))))));
   }
 
   fill($main(), stats, calendar, body,
-    h('button', { class: 'btn fab', type: 'button', onclick: () => logForPickedTechnique(rerender) }, icon('add', 20), t('practice.logPractice')));
+    selectedDay ? h('button', { class: 'btn tonal wide', type: 'button', onclick: add }, icon('add', 18), t('practice.addToDay', { day: dayLabel(entryDay) })) : null,
+    h('button', { class: 'btn fab', type: 'button', 'aria-label': t('practice.addEntry'), title: t('practice.addEntry'), onclick: add }, icon('add', 26)));
 }

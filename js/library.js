@@ -10,6 +10,7 @@
  *             sortOrder, createdAt, blobKey, thumbKey }
  *
  * practice  { id, techniqueId, techniqueName, practicedAt, reps, rating, note, sets[], sessionId, createdAt }
+ *             kind? (TAUGHT, TRAINED or NOTE: a session or note, titled by techniqueName; none = a technique's entry)
  *             (practice.js; techniqueId is null once the technique is deleted, the name stays)
  *
  * `coverKey`, `blobKey` and `thumbKey` are keys in the `blobs` store.

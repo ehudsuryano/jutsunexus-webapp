@@ -10,8 +10,8 @@ import { pickMedia, storePicked, ADD_KINDS } from '../addmedia.js';
 import { lockOfGroup, lockOfTechnique } from '../subscriptions.js';
 import { formatBytes } from '../ui.js';
 
-function field(label, control, hint) {
-  return h('label', { class: 'form-field' }, h('span', { class: 'form-label' }, label), control, hint ? h('span', { class: 'form-hint' }, hint) : null);
+export function field(label, control, hint) {
+  return h('label', { class: 'form-field' }, label instanceof Node ? label : h('span', { class: 'form-label' }, label), control, hint ? h('span', { class: 'form-hint' }, hint) : null);
 }
 
 /** Typed text runs in its own direction; an empty field (and its hint) follows the page. */
@@ -22,12 +22,12 @@ export function followTyping(el) {
   return el;
 }
 
-function textInput(value, attrs = {}) {
+export function textInput(value, attrs = {}) {
   const el = h('input', { class: 'field', type: 'text', value: value || '', autocomplete: 'off', ...attrs });
   return attrs.type === 'url' ? el : followTyping(el);
 }
 
-function textArea(value, rows = 3, attrs = {}) {
+export function textArea(value, rows = 3, attrs = {}) {
   const el = h('textarea', { class: 'field', rows, ...attrs });
   el.value = value || '';
   return followTyping(el);
@@ -113,24 +113,29 @@ function leadsToEditor(selfId, selected) {
  * Phone keyboards cover fixed elements (the layout viewport is not resized), so while one is open
  * the bar rides on top of it, measured with visualViewport. Listeners drop themselves once the
  * editor has been left.
+ *
+ * Save is enabled once there is a name, or by `canSave` (then the editor calls `sync` on changes).
+ * `second` is another button to show in the chip's place.
  */
-function floatingSave({ label, nameInput }) {
+export function floatingSave({ label, nameInput = null, canSave = () => Boolean(nameInput.value.trim()), second = null }) {
   const saveBtn = h('button', { class: 'btn float-save-btn', type: 'submit' }, icon('check', 20), label);
   const moreChip = h('button', {
     class: 'float-more', type: 'button',
     onclick: () => window.scrollBy({ top: window.innerHeight * 0.8, behavior: 'smooth' }),
   }, icon('down', 20), t('editor.moreFields'));
-  const bar = h('div', { class: 'float-save' }, moreChip, saveBtn);
+  const bar = h('div', { class: 'float-save' }, second || moreChip, saveBtn);
   const end = h('div', { class: 'float-save-end', 'aria-hidden': 'true' });
 
-  const syncName = () => { saveBtn.disabled = !nameInput.value.trim(); };
-  nameInput.addEventListener('input', syncName);
-  syncName();
+  const sync = () => { saveBtn.disabled = !canSave(); };
+  if (nameInput) {
+    nameInput.addEventListener('input', sync);
+    sync();
+  }
 
   let moreBelow = false;
   let keyboard = 0;
   const show = () => {
-    bar.classList.toggle('more', moreBelow && keyboard === 0);
+    bar.classList.toggle('more', !second && moreBelow && keyboard === 0);
     bar.style.bottom = keyboard > 0 ? `${keyboard + 8}px` : '';
   };
   const io = new IntersectionObserver(([entry]) => {
@@ -148,7 +153,7 @@ function floatingSave({ label, nameInput }) {
     show();
   };
   if (vv) { vv.addEventListener('resize', onViewport); vv.addEventListener('scroll', onViewport); }
-  return { bar, end };
+  return { bar, end, sync };
 }
 
 // --- technique ----------------------------------------------------------------------------------

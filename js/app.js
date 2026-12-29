@@ -6,15 +6,15 @@
  *   #/nexus[/following|sharing]  #/send  #/drive/<group|technique|library>/<id|all>[/upload]
  *   #/import  #/import/<group|root>  #/link/<t1.token>  #/search  #/more
  *   #/graph/<group|all>[/<technique to show>]  #/map/<technique>  #/qr/<technique>  #/youtube/<technique>  #/profile
- *   #/practice  #/ai[/<group> | /t/<technique> | /m/<media> | /practice | /profile]  #/ai-review  #/check/<Drive file id> (a tapped update notification)
+ *   #/practice  #/session/new[/<yyyy-mm-dd>]  #/session/<entry>  #/ai[/<group> | /t/<technique> | /m/<media> | /practice | /profile]  #/ai-review  #/check/<Drive file id> (a tapped update notification)
  * A technique link's own fragment (#t1.…) and ?open=<package link> are accepted on arrival too.
  */
 import { load, videosToCheck, fixStoredVideoLevels } from './library.js';
 import { forget } from './media.js';
 import { loadSubscriptions } from './subscriptions.js';
 import { applyDocumentLanguage, t } from './i18n.js';
-import { $main, trackRoute, nav } from './ui.js';
-import { h, fill, toast, infoDialog } from './dom.js';
+import { $main, trackRoute, nav, previousHash, getLeaveGuard, setLeaveGuard } from './ui.js';
+import { h, fill, toast, infoDialog, confirmDialog } from './dom.js';
 import { warnAtStartup } from './diagnostics.js';
 import { renderGroup, renderSearch } from './views/library.js';
 import { renderTechnique } from './views/technique.js';
@@ -27,9 +27,34 @@ import { renderQr, renderYouTube } from './views/sharescreens.js';
 import { renderDrive } from './views/drivescreen.js';
 import { renderMap } from './views/map.js';
 import { renderPractice } from './views/practice.js';
+import { renderSession } from './views/session.js';
 import { renderAskAi, renderAiReview, setPendingAnswer } from './views/askai.js';
 import { parseAiReply } from './ai/reply.js';
 import { renderGraph, leaveGraph, libraryLayout, lastGraphScope } from './graph/view.js';
+
+/** Changes screen, asking first when the one being left has unsaved text. */
+let asking = false;
+async function onHashChange() {
+  const guard = getLeaveGuard();
+  if (guard && location.hash === guard.hash) return; // still there
+  if (guard && guard.isDirty()) {
+    if (asking) return;
+    asking = true;
+    const discard = await confirmDialog({
+      title: t('practice.discardTitle'), ok: t('practice.discard'), cancel: t('practice.keepEditing'), danger: true,
+    });
+    asking = false;
+    if (!discard) {
+      // The address already changed, the screen didn't: undo a step back or a step forward, so
+      // that Back still leads where it did.
+      if (location.hash === previousHash()) history.pushState(null, '', guard.hash);
+      else if (location.hash !== guard.hash) history.back();
+      return;
+    }
+  }
+  setLeaveGuard(null);
+  route();
+}
 
 function route() {
   const hash = location.hash || '#/';
@@ -65,6 +90,8 @@ function route() {
     if (a === 'more') return renderMore();
     if (a === 'profile') return renderProfile();
     if (a === 'practice') return renderPractice();
+    if (a === 'session' && b === 'new') return renderSession({ day: c || null });
+    if (a === 'session' && b) return renderSession({ id: b });
     if (a === 'ai') return renderAskAi(b || null, c || null);
     if (a === 'ai-review') return renderAiReview();
     if (a === 'qr' && b) return renderQr(b);
@@ -125,7 +152,7 @@ async function boot() {
     if (!found) setTimeout(() => toast(t('ai.nothingFound'), 4500), 300);
   }
 
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', onHashChange);
   route();
   registerServiceWorker();
   syncNotifications();

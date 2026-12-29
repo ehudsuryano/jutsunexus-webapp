@@ -24,7 +24,8 @@ import { setPref } from '../prefs.js';
 import { setLibraryLayout } from '../graph/view.js';
 import {
   clampRating, dayKey, dayLabel, shiftDays, startOfDay, MAX_REPS, PRACTICE_NOTE_MAX,
-  logPractice, updatePractice, deletePractice,
+  logPractice, updatePractice, deletePractice, logSession, atTime, timeText, sessionKindLabel,
+  SESSION_NOTE_MAX, SESSION_TITLE_MAX,
 } from '../practice.js';
 import { clock, cloneWorld, groupPathOf, NEW_ID_PREFIX, techniquePathOf } from './world.js';
 
@@ -159,6 +160,12 @@ function parseDay(v) {
   const days = Math.round((startOfDay(now) - startOfDay(target)) / 86_400_000);
   if (days < 0) return { error: t('ai.errFuture') };
   return { at: shiftDays(now, -days) };
+}
+
+function sessionKindOf(v) {
+  const s = (str(v) ?? '').toLowerCase();
+  if (s === 'note') return 'NOTE';
+  return s === 'trained' ? 'TRAINED' : 'TAUGHT';
 }
 
 function findEntry(world, technique, at) {
@@ -721,6 +728,30 @@ function planOne(a, ctx) {
           const current = currentTechnique(real(ids, id));
           await logPractice({ id: current.id, name: current.name }, { practicedAt: at, reps, rating, note });
         },
+      };
+    }
+
+    case 'log_session': {
+      const kind = sessionKindOf(a.kind);
+      const day = parseDay(a.date);
+      const dayText = 'at' in day ? dayLabel(day.at) : str(a.date) ?? '';
+      const name = (str(a.title) ?? '').slice(0, SESSION_TITLE_MAX);
+      const title = kind === 'NOTE'
+        ? t('ai.stDayNote', { name: name ? `${name}, ${dayText}` : dayText })
+        : t('ai.stSession', { name: name || sessionKindLabel(kind), day: dayText });
+      if ('error' in day) return failed(title, day.error);
+      const time = str(a.time);
+      const at = time ? atTime(day.at, time) : day.at;
+      if (at == null) return failed(title, t('ai.errBadTime', { value: time ?? '' }));
+      const note = (text(a.note) ?? '').slice(0, SESSION_NOTE_MAX);
+      if (!name && !note) return failed(title, t('ai.errNothing'));
+      const lines = [];
+      if (name) lines.push(sessionKindLabel(kind));
+      if (time) lines.push(t('ai.lnTime', { value: timeText(at) }));
+      if (note) lines.push(t('ai.lnNote', { value: note }));
+      return {
+        title, lines, danger: false, error: null, deps: [],
+        run: async () => { await logSession({ kind, title: name, practicedAt: at, note }); },
       };
     }
 

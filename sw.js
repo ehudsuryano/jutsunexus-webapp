@@ -8,7 +8,7 @@
  * Also shows syllabus update notifications (web push through Firebase Cloud Messaging; see
  * js/notify.js), in the language the page last stored in the PREFS cache.
  */
-const VERSION = 'jn-web-1.9.1';
+const VERSION = 'jn-web-1.10.0';
 const PREFS = 'jn-prefs';
 const FILES = [
   './',
@@ -65,6 +65,7 @@ const FILES = [
   'js/views/technique.js',
   'js/practice.js',
   'js/views/practice.js',
+  'js/views/session.js',
   'js/views/askai.js',
   'js/ai/reply.js',
   'js/ai/world.js',

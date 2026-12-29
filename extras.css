@@ -108,11 +108,13 @@
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
 .cal-head { font-size: 11px; color: var(--on-surface-variant); padding: 2px 0; }
 .cal-day { display: grid; place-items: center; width: 36px; height: 36px; margin: 0 auto; border-radius: 50%; font-size: 13px; color: var(--on-surface-variant); text-decoration: none; }
+.cal-day { border: 0; padding: 0; background: none; font-family: inherit; cursor: pointer; }
+.cal-day:disabled { opacity: .45; cursor: default; }
 .cal-day.blank { visibility: hidden; }
 .cal-day.on { background: var(--primary); color: var(--on-primary); font-weight: 700; }
 .cal-day.today { outline: 2px solid var(--primary); outline-offset: -2px; color: var(--on-bg); }
 .cal-day.on.today { outline-color: var(--on-primary-container); }
-.day-section { scroll-margin-top: 70px; }
+.cal-day.selected { outline: 3px solid var(--on-bg); outline-offset: 1px; }
 .item.entry { width: 100%; text-align: start; font: inherit; color: inherit; border: 0; align-items: flex-start; }
 .entry-note { color: var(--on-surface-variant); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .stars { display: inline-flex; gap: 1px; color: var(--warning); flex: none; }
@@ -133,6 +135,22 @@
 .picker .item { width: 100%; text-align: start; font: inherit; color: inherit; border: 0; }
 .fab { position: fixed; z-index: 5; inset-inline-end: calc(16px + var(--sar)); bottom: calc(var(--tabbar-h) + var(--sab) + 14px); box-shadow: 0 6px 18px rgba(0, 0, 0, .45); border-radius: 18px; }
 #main:has(.fab) { padding-bottom: 90px; }
+.btn.fab { width: 56px; height: 56px; padding: 0; justify-content: center; }
+.btn.wide { width: 100%; margin-top: 12px; justify-content: center; }
+
+/* Sessions and notes (1.10.0) */
+.session-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--surface-high); color: var(--primary); }
+.item.entry.session .entry-note { margin-top: 4px; font-size: 14px; color: var(--on-bg); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.choices[hidden] { display: none; }
+.choice { min-height: 40px; max-width: 100%; padding: 8px 14px; border: 1px solid var(--outline); border-radius: 999px; background: var(--surface); color: var(--on-bg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.choice.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.float-another { min-height: 56px; padding: 10px 16px; border-radius: 16px; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+.float-save .btn:disabled { opacity: 1; color: color-mix(in srgb, var(--on-surface-variant) 60%, var(--surface-high)); }
+.float-save .btn.float-save-btn:disabled { opacity: .45; color: var(--on-primary); }
+.when-row { display: flex; align-items: stretch; gap: 8px; }
+.when-row .day-row { flex: 1; min-width: 0; margin: 0; }
+.session-time { width: auto; flex: none; min-width: 104px; }
 
 /* Ask AI (1.7.0) */
 .ai-card .avatar { color: var(--primary); }
